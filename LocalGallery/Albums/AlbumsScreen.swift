@@ -164,7 +164,7 @@ struct AlbumScreen: View {
                 symbol: "rectangle.stack",
                 title: isFavorites ? "No favorites yet" : "Nothing visible here",
                 message: isFavorites
-                    ? "Tap the heart on any photo or video to add it. Favorites are stored only in Gallery on this iPhone."
+                    ? "Tap the heart on any photo or video to add it. Favorites are stored by Gallery on this iPhone and included in its iCloud and computer backups."
                     : "This album has no photos or videos Gallery can see."
             )
         }

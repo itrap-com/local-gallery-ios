@@ -28,7 +28,8 @@ The iOS sibling of the Android app in `../local-gallery`. The design dossier at
   tested on Linux.
 - **The project file:** change targets or settings in `scripts/gen_xcodeproj.py`, then regenerate.
   Never hand-edit `project.pbxproj`; CI fails on drift.
-- **Commits:** never run git commit. The owner signs every commit: stage the files and hand over
-  the command.
+- **Commits:** never run git commit. The owner signs every commit. Agents never stage or commit.
+  End every report with HANDBACK lines for the owner: `git add` with explicit paths, then
+  `git commit -S -F <message file>`.
 - **Signing:** signing material and App Store Connect keys exist only as `release` environment
   secrets. Never generate, print or commit them.
