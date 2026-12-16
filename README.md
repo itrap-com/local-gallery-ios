@@ -75,8 +75,11 @@ Gallery never downloads iCloud originals.
 - **Select mode:** long-press or tap Select, then share, favorite, hide, collect or delete many items
   at once. Select a whole month from its header.
 - **Share without location:** removes GPS from photos without re-compressing them, and location
-  metadata from videos. "Share original" sends the file unchanged. Shared copies get random file
-  names and are deleted after sharing.
+  metadata from videos. Notes that a photo editor or a drone added to a photo are removed as a whole
+  if they name a place. If iOS still finds a location in the copy, the item isn't shared. Not covered:
+  places in the private notes of a few cameras or in old, unusual formats, and GPS tracks inside some
+  drone and action camera videos. "Share original" sends the file unchanged. Shared copies get random
+  file names and are deleted after sharing.
 - **Delete** always goes through the iOS confirmation.
 
 **Hidden:** hide items from the viewer or in select mode. They disappear from the Library,

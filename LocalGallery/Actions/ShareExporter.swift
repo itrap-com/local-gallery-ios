@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import GalleryCore
 import ImageIO
 import Photos
 import UniformTypeIdentifiers
@@ -10,7 +11,8 @@ struct ShareBatch: Identifiable {
     let id = UUID()
     let folder: URL
     let files: [URL]
-    /// Items that could not be prepared, e.g. originals that are only in iCloud.
+    /// Items that could not be prepared: originals that are only in iCloud, or files that may still
+    /// have a location in them.
     let skipped: Int
 
     func discard() {
@@ -21,8 +23,8 @@ struct ShareBatch: Identifiable {
 /// Copies originals out of the photo library for sharing.
 ///
 /// Files get random names, never the original filename. Nothing is downloaded from iCloud. With
-/// `removeLocation`, photos are copied without GPS metadata (the image data itself is not
-/// re-encoded) and videos are re-wrapped without location metadata.
+/// `removeLocation`, photos and videos are copied without the place they were taken and never
+/// compressed again. A copy in which iOS still finds a place isn't shared.
 enum ShareExporter {
     private static let folderPrefix = "share-"
 
@@ -85,21 +87,56 @@ enum ShareExporter {
             ? await copyVideoWithoutLocation(from: original, to: cleaned, ext: ext)
             : copyImageWithoutLocation(from: original, to: cleaned, type: type)
         try? FileManager.default.removeItem(at: original)
+        if !ok { try? FileManager.default.removeItem(at: cleaned) }
         return ok ? cleaned : nil
     }
 
-    /// Copies the image with its GPS metadata excluded. The compressed image data is copied as is.
+    // MARK: Photos
+
+    /// Copies a photo without the place it was taken. The picture itself isn't touched. Returns false
+    /// if ImageIO still finds a place in the result, or if the picture would be turned.
+    ///
+    /// ImageIO has an option for this, `kCGImageMetadataShouldExcludeGPS`, but it takes the capture
+    /// date out of a JPEG as well, and it's reported to leave the location in HEIC files. So Gallery
+    /// erases the place itself, and ImageIO only checks the result.
     static func copyImageWithoutLocation(from source: URL, to destination: URL, type: UTType?) -> Bool {
-        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let sourceType = CGImageSourceGetType(imageSource) ?? (type?.identifier as CFString?),
-              let output = CGImageDestinationCreateWithURL(destination as CFURL, sourceType, 1, nil)
+        let hint = type.map { [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary }
+        guard var photo = try? Data(contentsOf: source), PhotoLocation.erase(from: &photo),
+              let original = CGImageSourceCreateWithURL(source as CFURL, hint),
+              let cleaned = CGImageSourceCreateWithData(photo as CFData, hint),
+              hasNoPlace(cleaned), orientation(cleaned) == orientation(original)
         else { return false }
-        let options: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true]
-        return CGImageDestinationCopyImageSource(output, imageSource, options as CFDictionary, nil)
+        return (try? photo.write(to: destination)) != nil
     }
 
+    private static func hasNoPlace(_ image: CGImageSource) -> Bool {
+        let pictures = 0..<CGImageSourceGetCount(image)
+        return !pictures.isEmpty && pictures.allSatisfy { index in
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(image, index, nil) as? [CFString: Any],
+                  properties[kCGImagePropertyGPSDictionary] == nil
+            else { return false }
+            guard let metadata = CGImageSourceCopyMetadataAtIndex(image, index, nil) else { return true }
+            var hasPlace = false
+            let options = [kCGImageMetadataEnumerateRecursively: true] as CFDictionary
+            CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, options) { _, tag in
+                hasPlace = PhotoLocation.isPlace(CGImageMetadataTagCopyName(tag) as String? ?? "")
+                return !hasPlace
+            }
+            return !hasPlace
+        }
+    }
+
+    /// Which way up the picture is. An editor can write this next to the place, and then it's erased too.
+    private static func orientation(_ image: CGImageSource) -> Int {
+        let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any]
+        return properties?[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    // MARK: Videos
+
     /// Re-wraps the video without re-encoding, dropping location and other identifying metadata.
-    private static func copyVideoWithoutLocation(from source: URL, to destination: URL, ext: String) async -> Bool {
+    /// Returns false when a location is still in the copy.
+    static func copyVideoWithoutLocation(from source: URL, to destination: URL, ext: String) async -> Bool {
         let asset = AVURLAsset(url: source)
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough)
         else { return false }
@@ -107,7 +144,8 @@ enum ShareExporter {
         let fileType: AVFileType = ext.lowercased() == "mp4" ? .mp4 : .mov
         do {
             try await session.export(to: destination, as: fileType)
-            return true
+            let copied = try await AVURLAsset(url: destination).load(.metadata)
+            return !copied.contains { $0.commonKey == .commonKeyLocation }
         } catch {
             return false
         }
