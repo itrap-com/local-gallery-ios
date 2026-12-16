@@ -22,6 +22,17 @@ inspect instead:
 TestFlight builds share crash reports with the developer through Apple. That is a system feature
 outside Gallery's code.
 
+### What Gallery stores
+
+Everything is in Gallery's own container on this iPhone, with complete file protection:
+- **Favorites, hidden items, collections, pinned albums and settings.** These are small lists of
+  identifiers and the names you give your collections. They are part of this iPhone's iCloud and
+  computer backups. iOS only promises that an identifier stays the same on one iPhone: on a new one,
+  favorites and collections may come up short, and hidden items may show again.
+- **Scan data from Clean Duplicates:** fingerprints, sizes and dates of change, so the next scan is
+  quicker. No names, places, albums or pictures. It isn't part of backups, and Settings → Clear Scan
+  Data deletes it.
+
 ## Status
 
 **Slice 1:** a read-only timeline of the photos and videos iOS lets Gallery see, grouped by month.
@@ -47,15 +58,22 @@ Gallery never downloads iCloud originals.
   you tap Show location, and then appears as coordinates only. Nothing is looked up.
 
 **Slice 3:** three tabs: Library, Albums and Search.
-- **Library:** filter to photos or videos, and choose 2–7 columns from the menu or by pinching.
-- **Albums:** Favorites; the system collections (Videos, Selfies, Live Photos, Screenshots,
-  Panoramas, Slo-mo, Time-lapse, Bursts, Portrait, Animated, RAW); and your own albums. Each shows
-  its newest item as a cover, with a count. Shared iCloud albums are left out.
+- **Library:** filter to photos or videos, choose the order, and show 2–7 columns from the menu or
+  by pinching.
+- **Albums:** Favorites; the system collections (Recently Added, Videos, Selfies, Live Photos,
+  Screenshots, Panoramas, Slo-mo, Time-lapse, Bursts, Portrait, Animated, RAW, Cinematic, Screen
+  Recordings); Gallery's own collections; and your own albums. Each shows its newest item as a cover,
+  with a count. Collections and your own albums can be pinned to the front. Shared iCloud albums are
+  left out.
+- **Browse:** On This Day, This Week, This Month, This Year, Last 30 Days, and photos and videos by
+  shape or length.
 - **Favorites** are stored only in Gallery on this iPhone, never written to Photos and never
   synced.
 - **Search** runs on the device. It understands kinds ("videos", "selfies", "favorites"), dates
-  ("2024", "october", "oct 2023") and album names.
-- **Select mode:** long-press or tap Select, then share, favorite or delete many items at once.
+  ("2024", "october", "oct 2023", "this week"), shapes and lengths ("square", "short clips"), and the
+  names of albums and collections.
+- **Select mode:** long-press or tap Select, then share, favorite, hide, collect or delete many items
+  at once. Select a whole month from its header.
 - **Share without location:** removes GPS from photos without re-compressing them, and location
   metadata from videos. "Share original" sends the file unchanged. Shared copies get random file
   names and are deleted after sharing.
@@ -68,6 +86,29 @@ screen. A cover hides it in the app switcher.
 
 Hidden is a view filter, not encryption: the items stay in Photos, and other apps with photo
 access can still see them. The Vault, when it ships, is the encrypted option.
+
+**Clean Duplicates** (Albums → Utilities) finds two kinds of copies:
+- **Identical Copies:** photos and videos whose files all match exactly, edits included. One stays, and
+  the others start selected.
+- **Similar Photos:** photos that look alike, such as several tries at one shot. Nothing is selected
+  until you choose.
+
+Compare the copies full screen, pick the one that stays, and confirm once in the iOS dialog. The copy
+that stays takes over the others' places in your Gallery favorites and collections. Hidden items and
+bursts are left out. Nothing is downloaded, so Identical Copies can't check originals that are only in
+iCloud, and says how many that were. `docs/adr/IOS-0001-clean-duplicates.md` explains how it decides
+and what it stores.
+
+**Collections** group photos and videos inside Gallery without moving them. Photos doesn't see them.
+
+**Slideshow** plays any album, collection, search or selection: 3, 5 or 10 seconds for each photo,
+videos to their end, with shuffle and loop.
+
+**Settings** hold the order, the grid, what Gallery opens on and the slideshow's pace. Screenshots can
+be left out of the Library.
+
+**Undo:** for a few seconds, Gallery can take back the last time you favorited or hid something, or put it
+into or took it out of a collection.
 
 **Editor (slice 5, in progress):**
 - **Crop:** Free, Original, Square, 4:3, 3:4, 16:9 or 9:16, plus rotate, flip and straighten.

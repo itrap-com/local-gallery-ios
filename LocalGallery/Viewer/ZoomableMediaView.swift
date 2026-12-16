@@ -220,15 +220,16 @@ final class ZoomableMediaView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        let animated = !UIAccessibility.isReduceMotionEnabled
         if scrollView.zoomScale > scrollView.minimumZoomScale + 0.01 {
-            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: animated)
             return
         }
         let point = gesture.location(in: container)
         let scale = min(scrollView.maximumZoomScale, 2.5)
         let size = CGSize(width: scrollView.bounds.width / scale, height: scrollView.bounds.height / scale)
         let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
-        scrollView.zoom(to: rect, animated: true)
+        scrollView.zoom(to: rect, animated: animated)
     }
 
     @objc private func handleDismissPan(_ gesture: UIPanGestureRecognizer) {
@@ -256,10 +257,14 @@ final class ZoomableMediaView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     private func springBack() {
-        UIView.animate(
-            withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: []
-        ) {
-            self.container.transform = .identity
+        if UIAccessibility.isReduceMotionEnabled {
+            container.transform = .identity
+        } else {
+            UIView.animate(
+                withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: []
+            ) {
+                self.container.transform = .identity
+            }
         }
         onDismissProgress(0)
     }

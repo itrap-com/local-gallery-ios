@@ -89,7 +89,7 @@ enum ShareExporter {
     }
 
     /// Copies the image with its GPS metadata excluded. The compressed image data is copied as is.
-    private static func copyImageWithoutLocation(from source: URL, to destination: URL, type: UTType?) -> Bool {
+    static func copyImageWithoutLocation(from source: URL, to destination: URL, type: UTType?) -> Bool {
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
               let sourceType = CGImageSourceGetType(imageSource) ?? (type?.identifier as CFString?),
               let output = CGImageDestinationCreateWithURL(destination as CFURL, sourceType, 1, nil)

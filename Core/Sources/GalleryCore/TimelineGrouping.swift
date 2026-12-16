@@ -1,6 +1,7 @@
 import Foundation
 
-/// A calendar month, used as a timeline section key.
+/// A calendar month, used as a timeline section key. The year is Gregorian: the Japanese calendar
+/// starts again at 1 with every era, so its years alone don't say which month it was.
 public struct MonthKey: Hashable, Sendable {
     public let year: Int
     public let month: Int
@@ -8,6 +9,20 @@ public struct MonthKey: Hashable, Sendable {
     public init(year: Int, month: Int) {
         self.year = year
         self.month = month
+    }
+
+    /// When the month starts. Format it with the iPhone's own calendar for a title.
+    public func start(in calendar: Calendar) -> Date? {
+        calendar.gregorian.date(from: DateComponents(year: year, month: month))
+    }
+}
+
+extension Calendar {
+    /// The Gregorian calendar in this one's time zone.
+    var gregorian: Calendar {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = timeZone
+        return gregorian
     }
 }
 
@@ -32,6 +47,7 @@ public enum TimelineGrouping {
     /// wherever the sort placed them, and every index lands in exactly one section.
     public static func monthSections(dates: [Date?], calendar: Calendar) -> [TimelineSection] {
         guard let first = dates.first else { return [] }
+        let calendar = calendar.gregorian
 
         func key(_ date: Date?) -> MonthKey? {
             guard let date else { return nil }

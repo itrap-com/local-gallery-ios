@@ -66,6 +66,32 @@ enum Gallery {
         ))
     }
 
+    /// The first button, card or row whose label contains the text.
+    static func button(_ app: XCUIApplication, containing text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Scrolls until an element can be tapped. At the largest text size, Albums is several screens
+    /// long, and iOS doesn't make the cards that are far below the screen until it gets there.
+    static func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<20 {
+            if element.exists, element.isHittable { return true }
+            if element.exists, element.frame.midY < app.frame.midY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
+        }
+        return element.exists && element.isHittable
+    }
+
+    /// The Back button. iOS names it after the screen it returns to, or just "Back".
+    static func back(_ app: XCUIApplication, to title: String) -> XCUIElement {
+        let buttons = app.navigationBars.buttons
+        let named = buttons.matching(NSPredicate(format: "label == %@ OR label == 'Back'", title)).firstMatch
+        return named.exists ? named : buttons.firstMatch
+    }
+
     static func tab(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.tabBars.buttons[title]
     }

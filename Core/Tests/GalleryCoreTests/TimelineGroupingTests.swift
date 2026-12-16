@@ -33,6 +33,19 @@ final class TimelineGroupingTests: XCTestCase {
         ])
     }
 
+    /// 1996 and 2026 are both year 8 in the Japanese calendar, and one would get the other's title.
+    func testMonthsKeepTheirYearInEveryCalendar() {
+        for identifier in [Calendar.Identifier.japanese, .buddhist] {
+            var calendar = Calendar(identifier: identifier)
+            calendar.timeZone = utc.timeZone
+            let sections = TimelineGrouping.monthSections(dates: [date(2026, 12, 5), date(1996, 12, 5)], calendar: calendar)
+            XCTAssertEqual(sections.map(\.range), [0..<1, 1..<2])
+            XCTAssertEqual(sections.map { $0.month?.start(in: calendar) }, [2026, 1996].map {
+                utc.date(from: DateComponents(year: $0, month: 12, day: 1))
+            })
+        }
+    }
+
     func testMissingDatesStayWhereTheSortPutThem() {
         let dates: [Date?] = [date(2026, 10, 18), nil, nil, date(2026, 10, 2)]
         let sections = TimelineGrouping.monthSections(dates: dates, calendar: utc)

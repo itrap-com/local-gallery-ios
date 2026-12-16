@@ -12,7 +12,8 @@ struct VideoPage: View {
     let asset: PHAsset
     let imageManager: PHCachingImageManager
     let isCurrent: Bool
-    let showsChrome: Bool
+    let showsNote: Bool
+    let noteInset: CGFloat
 
     @State private var poster: UIImage?
     @State private var player: AVPlayer?
@@ -44,13 +45,13 @@ struct VideoPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) {
-            if showsChrome, player == nil {
+            if showsNote, player == nil {
                 switch unavailable {
                 case .inCloud:
-                    ViewerNote(text: "This video is in iCloud and Gallery doesn't download it.")
+                    ViewerNote(text: "This video is in iCloud and Gallery doesn't download it.", inset: noteInset)
                 case .unplayable:
                     if poster != nil {
-                        ViewerNote(text: "This video can't be played on this iPhone.")
+                        ViewerNote(text: "This video can't be played on this iPhone.", inset: noteInset)
                     }
                 case nil:
                     EmptyView()
@@ -128,7 +129,7 @@ struct VideoPage: View {
 
     /// Video sound plays even with the silent switch on, and other audio pauses, as in Photos.
     /// If the category can't be set, playback still works with the system default.
-    private static func preparePlaybackAudio() {
+    static func preparePlaybackAudio() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     }
 }
