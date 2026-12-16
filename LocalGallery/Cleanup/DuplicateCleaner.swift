@@ -191,7 +191,7 @@ final class DuplicateCleaner {
                     : "\(plan.changedGroups) groups changed after the scan, so Gallery left them alone. Scan again to review them."
             }
         } catch {
-            notice = "Gallery couldn't delete these copies. iOS may not allow deleting some of them."
+            notice = "Gallery couldn't delete these items. iOS may not allow deleting some of them."
         }
         refresh()
     }

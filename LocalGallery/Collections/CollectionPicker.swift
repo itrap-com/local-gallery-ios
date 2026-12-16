@@ -49,6 +49,8 @@ struct CollectionPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // At half height iOS lets the photos shine through, and the text gets hard to read.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 
     private var collections: [LocalCollection] { library.collections.value.collections }

@@ -103,7 +103,7 @@ struct CleanDuplicatesScreen: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(summary)
-                    Text("A deleted copy also leaves its albums in Photos. The copy that stays takes its place in your Gallery favorites and collections.")
+                    Text("Deleted items also leave their albums in Photos. The one you keep takes their place in your Gallery favorites and collections.")
                     if let note = Self.unreadableNote(unreadableCount, kind: cleaner.kind) {
                         Text(note)
                     }
@@ -288,7 +288,7 @@ private struct CopyGroupCard: View {
         let count = cleaner.review.markedCount(in: group.id)
         VStack(alignment: .leading, spacing: 10) {
             AdaptiveRow {
-                Text("\(group.copies.count) copies")
+                Text("\(group.copies.count) \(cleaner.kind == .similar ? "photos" : "copies")")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
             } trailing: {

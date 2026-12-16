@@ -27,10 +27,13 @@ struct EditorScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+                // Larger, "Cancel" and "Done" no longer fit next to the tools.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.phase == .ready || model.phase == .saving {
                 toolPanel
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(height: 150)
                 Picker("Tool", selection: $tool) {
                     ForEach(Tool.allCases) { Text($0.rawValue).tag($0) }
