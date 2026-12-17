@@ -191,10 +191,19 @@ struct ViewerScreen: View {
                             .font(.subheadline.weight(.semibold))
                         Text(date.formatted(date: .omitted, time: .shortened))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 3)
+                    // Dark enough for small white text on a white photo.
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 18))
                     .accessibilityElement(children: .combine)
+                    // Larger text would cover the photo. Holding the date shows it large.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityShowsLargeContentViewer {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                    }
                 }
                 Spacer(minLength: 12)
                 if choice == nil, let currentAsset {

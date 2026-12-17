@@ -5,8 +5,10 @@ import Foundation
 ///
 /// - The camera writes the location into the EXIF data. It has a directory of its own there, which is
 ///   overwritten with zeros. The capture date and everything else in the EXIF data stays.
-/// - Photo editors and drones add notes, as XMP or IPTC data, and these can name a place too. Such a
-///   note is emptied as a whole, because its caption or keywords could name the place as well.
+/// - Photo editors and drones add notes, and these can name a place too. Such a note is emptied as a
+///   whole, because its caption or keywords could name the place as well.
+/// - Some Android phones put a short clip behind the picture, which can have a place of its own.
+///   Samsung phones add the code of the country they are in.
 ///
 /// This knows the usual ways to write a place down, not all of them, so the caller has to check the
 /// result.
@@ -17,6 +19,13 @@ public enum PhotoLocation {
     ]
     /// The same fields in IPTC data, which has numbers instead of names.
     private static let placeNumbers: [UInt8] = [26, 27, 90, 92, 95, 100, 101]
+    private static let iptcSignature = "Photoshop 3.0\0"
+    /// The parts of a video that hold a place, by the four letters of their type.
+    private static let placeBoxes = [[0xA9] + Array("xyz".utf8), Array("loci".utf8)]
+    /// Such a part is a few dozen bytes long. Anything else is picture data that looks like one.
+    private static let placeBoxLengths = 9...4096
+    /// Samsung's name for the country code. The digits come right after it.
+    private static let countryCode = "MCC_Data"
     private static let locationTag = 0x8825
     private static let entryLength = 12
     /// Bytes per value for the TIFF types 1 to 13.
@@ -36,6 +45,7 @@ public enum PhotoLocation {
         for note in notes where namesPlace(photo[note]) {
             photo.replaceSubrange(note, with: repeatElement(UInt8(ascii: " "), count: note.count))
         }
+        eraseBehindPicture(from: &photo)
         return isErased
     }
 
@@ -61,11 +71,33 @@ public enum PhotoLocation {
         }
     }
 
+    // MARK: What phones put behind the picture
+
+    private static func eraseBehindPicture(from photo: inout Data) {
+        for type in placeBoxes.flatMap({ positions(of: $0, in: photo) }) {
+            // The length of a part comes right before its type, and counts from there.
+            let digits = photo[..<type].suffix(4)
+            let length = digits.reduce(0) { $0 << 8 | Int($1) }
+            let end = type - 4 + length
+            guard digits.count == 4, placeBoxLengths.contains(length), end <= photo.endIndex else { continue }
+            // The type goes too. Players skip a part of unknown type.
+            photo.resetBytes(in: type..<end)
+        }
+        for name in positions(of: countryCode.utf8, in: photo) {
+            let digits = photo[(name + countryCode.utf8.count)...].prefix { (0x30...0x39).contains($0) }
+            photo.resetBytes(in: digits.startIndex..<digits.endIndex)
+        }
+    }
+
     // MARK: Notes
 
     private static func namesPlace(_ note: Data) -> Bool {
-        let fields = placeNames.map { Array(":\($0)".utf8) } + placeNumbers.map { [0x1C, 2, $0] }
-        return fields.contains { !positions(of: $0, in: note).isEmpty }
+        // Some notes use two bytes per letter. Without the zeros they read like the others.
+        let text = note.filter { $0 != 0 }
+        if placeNames.contains(where: { !positions(of: ":\($0)".utf8, in: text).isEmpty }) { return true }
+        // Only IPTC data has numbers for its fields. In other data, the same bytes are a coincidence.
+        return note.starts(with: iptcSignature.utf8)
+            && placeNumbers.contains { !positions(of: [0x1C, 2, $0], in: note).isEmpty }
     }
 
     private static func notes(in photo: Data) -> [Range<Int>] {
@@ -74,7 +106,8 @@ public enum PhotoLocation {
         let segments: [(marker: UInt8, signature: String)] = [
             (0xE1, "http://ns.adobe.com/xap/1.0/\0"),
             (0xE1, "http://ns.adobe.com/xmp/extension/\0"),
-            (0xED, "Photoshop 3.0\0"),
+            (0xED, iptcSignature),
+            (0xEB, "JP"), // Content Credentials
         ]
         for segment in segments {
             for start in positions(of: segment.signature.utf8, in: photo) {
