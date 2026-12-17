@@ -24,7 +24,8 @@ jobs:
   evidence:
     name: Evidence (${{ matrix.access }})
     runs-on: macos-26
-    timeout-minutes: 40
+    # The full job needs 35 minutes and more, most of it for setup and for seeding 10,000 pictures.
+    timeout-minutes: 60
     # Limited access goes through the system dialog and picker, which may not be drivable. That job
     # reports NOT RUN in its summary instead of failing the workflow.
     continue-on-error: ${{ matrix.access == 'limited' }}

@@ -35,8 +35,8 @@ final class LimitedAccessTests: XCTestCase {
         limit.tap()
         Gallery.settle(3)
         // What XCUITest sees while the picker is up, kept for the next attempt at driving it.
-        attachTree(app, "apptree")
-        attachTree(springboard, "springboardtree")
+        attachTree(app, evidence.name("apptree"))
+        attachTree(springboard, evidence.name("springboardtree"))
 
         // The picker: choose three items by element, wherever the picker is hosted. On the iOS 26
         // simulator XCUITest found no picker cells, so the fallback taps the first row by position,
@@ -111,14 +111,5 @@ final class LimitedAccessTests: XCTestCase {
         Gallery.settle(2)
         let shown = Gallery.tiles(app).count
         return shown == 3 ? nil : "the grid showed \(shown) items, not the 3 chosen."
-    }
-
-    /// Attaches what XCUITest sees of an app, as text kept when the test passes or skips too.
-    @MainActor
-    private func attachTree(_ app: XCUIApplication, _ screen: String) {
-        let attachment = XCTAttachment(string: app.debugDescription)
-        attachment.name = evidence.name(screen)
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

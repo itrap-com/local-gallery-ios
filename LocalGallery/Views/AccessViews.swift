@@ -9,7 +9,7 @@ struct AccessRationaleView: View {
         MessageScreen(
             symbol: "photo.on.rectangle",
             title: "Your photos, on this iPhone",
-            message: "Gallery needs photo access to show your library. You can allow all photos or only the ones you choose. Gallery works offline and never uploads anything.",
+            message: "Gallery needs photo access to show your library. You can allow all photos or only the ones you choose. Gallery works offline and never uploads anything. Changes you save go into your library, so iCloud Photos syncs them if you use it.",
             actionTitle: "Continue",
             action: requestAccess
         )
@@ -57,11 +57,11 @@ struct LimitedAccessBanner: View {
     @Environment(PhotoLibraryModel.self) private var library
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        AdaptiveRow {
             Text("Gallery can only show the photos you selected.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
+        } trailing: {
             Button("Manage") {
                 library.presentLimitedLibraryPicker()
             }

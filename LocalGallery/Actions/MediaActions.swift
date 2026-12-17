@@ -36,10 +36,12 @@ final class MediaActions {
                 return
             }
             if batch.files.isEmpty {
-                notice = Self.skippedText(batch.skipped, total: assets.count)
+                notice = Self.skippedText(batch.skipped, total: assets.count, removeLocation: removeLocation)
                 return
             }
-            pendingNotice = batch.skipped > 0 ? Self.skippedText(batch.skipped, total: assets.count) : nil
+            pendingNotice = batch.skipped > 0
+                ? Self.skippedText(batch.skipped, total: assets.count, removeLocation: removeLocation)
+                : nil
             presentedBatch = batch
             shareBatch = batch
         }
@@ -72,13 +74,16 @@ final class MediaActions {
         }
     }
 
-    private static func skippedText(_ skipped: Int, total: Int) -> String {
-        if skipped == total {
-            return total == 1
-                ? "This item couldn't be shared. Its original may be only in iCloud, and Gallery doesn't download it."
-                : "These items couldn't be shared. Their originals may be only in iCloud, and Gallery doesn't download them."
+    private static func skippedText(_ skipped: Int, total: Int, removeLocation: Bool) -> String {
+        if total == 1 {
+            return "This item couldn't be shared. Its original may be only in iCloud, "
+                + (removeLocation ? "or Gallery couldn't remove its location." : "and Gallery doesn't download it.")
         }
-        return "\(skipped) of \(total) items couldn't be shared and were left out. Their originals may be only in iCloud."
+        let reason = "Their originals may be only in iCloud, "
+            + (removeLocation ? "or Gallery couldn't remove their location." : "and Gallery doesn't download them.")
+        return skipped == total
+            ? "These items couldn't be shared. \(reason)"
+            : "\(skipped) of \(total) items couldn't be shared and were left out. \(reason)"
     }
 }
 

@@ -66,6 +66,32 @@ enum Gallery {
         ))
     }
 
+    /// The first button, card or row whose label contains the text.
+    static func button(_ app: XCUIApplication, containing text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Scrolls until an element can be tapped. At the largest text size, Albums is several screens
+    /// long, and iOS doesn't make the cards that are far below the screen until it gets there.
+    static func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<20 {
+            if element.exists, element.isHittable { return true }
+            if element.exists, element.frame.midY < app.frame.midY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
+        }
+        return element.exists && element.isHittable
+    }
+
+    /// The Back button. iOS names it after the screen it returns to, or just "Back".
+    static func back(_ app: XCUIApplication, to title: String) -> XCUIElement {
+        let buttons = app.navigationBars.buttons
+        let named = buttons.matching(NSPredicate(format: "label == %@ OR label == 'Back'", title)).firstMatch
+        return named.exists ? named : buttons.firstMatch
+    }
+
     static func tab(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         app.tabBars.buttons[title]
     }
@@ -79,6 +105,50 @@ enum Gallery {
     static func settle(_ seconds: TimeInterval = 1.5) {
         _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: seconds)
     }
+
+    /// Looks twice a second until something is true. Returns false when the time is up.
+    static func wait(_ timeout: TimeInterval, until isTrue: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !isTrue() {
+            guard Date() < deadline else { return false }
+            settle(0.5)
+        }
+        return true
+    }
+}
+
+/// A question that iOS asks over an app, such as whether it may delete photos. Which process shows it
+/// depends on the iOS version.
+@MainActor
+struct SystemQuestion {
+    let app: XCUIApplication
+
+    /// The button with this label, in which `?` stands for any character and `*` for any text.
+    private func button(_ label: String) -> XCUIElement? {
+        for host in [Gallery.springboard, app] {
+            let button = host.alerts.buttons.matching(NSPredicate(format: "label LIKE[c] %@", label)).firstMatch
+            if button.exists { return button }
+        }
+        return nil
+    }
+
+    func shows(_ label: String, within timeout: TimeInterval = 30) -> Bool {
+        Gallery.wait(timeout) { button(label) != nil }
+    }
+
+    /// Answers the question when it shows. XCUITest can see it before it has finished appearing, and a tap
+    /// goes nowhere then, so this taps until the question is gone.
+    func answer(_ label: String, within timeout: TimeInterval = 30) -> Bool {
+        guard shows(label, within: timeout) else { return false }
+        for _ in 0..<5 {
+            Gallery.settle(1)
+            if let button = button(label), button.isHittable {
+                button.tap()
+            }
+            if Gallery.wait(3, until: { button(label) == nil }) { return true }
+        }
+        return false
+    }
 }
 
 extension XCTestCase {
@@ -87,6 +157,15 @@ extension XCTestCase {
     func capture(_ name: String) {
         Gallery.settle()
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Attaches what XCUITest sees of an app, as text kept when the test passes or skips too.
+    @MainActor
+    func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

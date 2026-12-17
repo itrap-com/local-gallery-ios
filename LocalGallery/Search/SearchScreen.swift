@@ -5,17 +5,20 @@ import SwiftUI
 /// The Search tab. Everything runs on this iPhone: the text is parsed locally, never logged and
 /// never sent anywhere.
 ///
-/// It understands kinds ("videos", "selfies", "live", "screenshots", "favorites"), dates ("2024",
-/// "october", "oct 2023") and album names.
+/// It understands kinds ("videos", "selfies", "gifs", "favorites"), dates ("2024", "oct 2023", "this
+/// week"), shapes and lengths ("square", "short clips"), and the names of albums and collections.
 struct SearchScreen: View {
     @Environment(PhotoLibraryModel.self) private var library
+    @Environment(\.scenePhase) private var scenePhase
     @State private var text = ""
-    @State private var feed = MediaFeed(showsMonths: true) { MediaFetch.identifiers([]) }
+    @State private var feed = Self.newFeed()
     @State private var query = SearchQuery()
 
     private static let suggestions: [(String, String)] = [
-        ("Videos", "video"), ("Selfies", "person.crop.square"), ("Screenshots", "camera.viewfinder"),
-        ("Live Photos", "livephoto"), ("Favorites", "heart"), ("Panoramas", "pano"),
+        ("Today", "calendar"), ("This week", "calendar"), ("This month", "calendar"),
+        ("Favorites", "heart"), ("Videos", "play.rectangle"), ("Selfies", "person.crop.square"),
+        ("Screenshots", "camera.viewfinder"), ("Live Photos", "livephoto"), ("Panoramas", "pano"),
+        ("GIFs", "square.stack"), ("Slo-mo", "slowmo"), ("Short clips", "timer"),
     ]
 
     var body: some View {
@@ -28,7 +31,7 @@ struct SearchScreen: View {
                         MessageScreen(
                             symbol: "magnifyingglass",
                             title: "No matches",
-                            message: "Nothing visible matches. Other words are matched against album names; search also understands videos, selfies, favorites, a year or a month."
+                            message: "Nothing visible matches. Search understands kinds such as videos or selfies, dates such as 2024 or this week, shapes such as square, and the names of your albums and collections."
                         )
                     }
                 }
@@ -49,7 +52,18 @@ struct SearchScreen: View {
                 run(query)
             }
         }
+        .onChange(of: library.collections.value) {
+            if !query.terms.isEmpty || query.phrase != nil {
+                run(query)
+            }
+        }
         .onChange(of: library.accessGeneration) { run(query) }
+        .onChange(of: scenePhase) { _, phase in
+            // There may be new items, or a new day, since the search ran.
+            if phase == .active {
+                run(query)
+            }
+        }
     }
 
     private var suggestionList: some View {
@@ -71,96 +85,116 @@ struct SearchScreen: View {
         }
     }
 
-    private func run(_ next: SearchQuery) {
-        query = next
-        guard !next.isEmpty else { return }
-        let favorites = library.favorites.list.ids
-        let calendar = Calendar.current
-        feed.update {
-            Self.fetch(next, favorites: favorites, calendar: calendar)
-        }
+    private static func newFeed() -> MediaFeed {
+        MediaFeed { MediaFetch.identifiers([]) }
     }
 
-    /// Builds one fetch from the parsed query. Runs off the main thread.
-    ///
-    /// Screenshots, Live Photos, panoramas and selfies come from the system's own smart albums,
-    /// so no item is classified by Gallery itself.
-    nonisolated private static func fetch(
-        _ query: SearchQuery,
-        favorites: [String],
-        calendar: Calendar
-    ) -> PHFetchResult<PHAsset> {
-        var predicates: [NSPredicate] = []
+    private func run(_ next: SearchQuery) {
+        if next != query {
+            query = next
+            // Until its own results are there, a search must not show the last one's.
+            feed = Self.newFeed()
+        }
+        guard !next.isEmpty else { return }
+        let search = LibrarySearch(
+            query: next,
+            favorites: library.favorites.list.ids,
+            collections: library.collections.value.collections,
+            calendar: .current
+        )
+        feed.update { search.fetch() }
+    }
+}
 
-        var types: [NSPredicate] = []
+/// Runs one parsed search against the photo library, off the main thread.
+///
+/// Screenshots, Live Photos, GIFs and the other kinds come from the system's own smart albums, so no
+/// item is classified by Gallery itself.
+private struct LibrarySearch: Sendable {
+    let query: SearchQuery
+    let favorites: [String]
+    let collections: [LocalCollection]
+    let calendar: Calendar
+
+    private static let smartAlbums: [(SearchKind, PHAssetCollectionSubtype)] = [
+        (.screenshot, .smartAlbumScreenshots), (.live, .smartAlbumLivePhotos),
+        (.panorama, .smartAlbumPanoramas), (.selfie, .smartAlbumSelfPortraits),
+        (.animated, .smartAlbumAnimated), (.raw, .smartAlbumRAW), (.burst, .smartAlbumBursts),
+        (.slowMotion, .smartAlbumSlomoVideos), (.timeLapse, .smartAlbumTimelapses),
+    ]
+
+    func fetch() -> PHFetchResult<PHAsset> {
+        var wanted = predicate
+        if query.needsItemCheck {
+            // PhotoKit can't look for a shape, a length or a month in any year, so each item that
+            // passes the rest is checked here.
+            wanted = Self.oneOf(MediaFetch.matches(in: PHAsset.fetchAssets(with: MediaFetch.options(wanted))) {
+                query.accepts($0, in: calendar)
+            })
+        }
+        if let phrase = query.phrase {
+            // "Times Square" is an album as well as a shape.
+            let named = items(inListsNamed: [phrase])
+            if let filter = wanted, !named.isEmpty {
+                wanted = NSCompoundPredicate(orPredicateWithSubpredicates: [filter, Self.oneOf(named)])
+            }
+        }
+        return PHAsset.fetchAssets(with: MediaFetch.options(wanted))
+    }
+
+    /// The part of the search PhotoKit answers itself, or nil when there is none.
+    private var predicate: NSPredicate? {
+        var parts: [NSPredicate] = []
+        var kinds: [NSPredicate] = []
         if query.kinds.contains(.photo) {
-            types.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue))
+            kinds.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue))
         }
         if query.kinds.contains(.video) {
-            types.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue))
+            kinds.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue))
         }
-        let smart: [(SearchKind, PHAssetCollectionSubtype)] = [
-            (.screenshot, .smartAlbumScreenshots), (.live, .smartAlbumLivePhotos),
-            (.panorama, .smartAlbumPanoramas), (.selfie, .smartAlbumSelfPortraits),
-        ]
-        let wanted = smart.filter { query.kinds.contains($0.0) }
-        if !wanted.isEmpty {
-            var ids: [String] = []
-            for (_, subtype) in wanted {
-                if let album = PHAssetCollection.fetchAssetCollections(
-                    with: .smartAlbum, subtype: subtype, options: nil
-                ).firstObject {
-                    ids += identifiers(of: MediaFetch.collection(album))
-                }
-            }
-            types.append(NSPredicate(format: "localIdentifier IN %@", ids))
+        let smart = Self.smartAlbums.filter { query.kinds.contains($0.0) }
+        if !smart.isEmpty {
+            kinds.append(Self.oneOf(smart.flatMap { Self.items(inSmartAlbum: $0.1) }))
         }
-        if !types.isEmpty {
-            predicates.append(NSCompoundPredicate(orPredicateWithSubpredicates: types))
+        if !kinds.isEmpty {
+            parts.append(NSCompoundPredicate(orPredicateWithSubpredicates: kinds))
         }
-
         if query.kinds.contains(.favorite) {
-            predicates.append(NSPredicate(format: "localIdentifier IN %@", favorites))
+            parts.append(Self.oneOf(favorites))
         }
         if !query.terms.isEmpty {
-            predicates.append(NSPredicate(format: "localIdentifier IN %@", assetIDs(inAlbumsMatching: query.terms)))
+            parts.append(Self.oneOf(items(inListsNamed: query.terms)))
         }
         if let interval = query.date?.interval(in: calendar) {
-            predicates.append(NSPredicate(
-                format: "creationDate >= %@ AND creationDate < %@",
-                interval.start as NSDate, interval.end as NSDate
-            ))
+            parts.append(MediaFetch.taken(in: interval))
         }
-        let extra = predicates.isEmpty ? nil : NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
-        let result = PHAsset.fetchAssets(with: MediaFetch.options(extra))
-
-        // A month without a year ("october") matches that month in every year. PhotoKit can't
-        // filter by month alone, so the dates are checked here and the matches fetched by identifier.
-        guard case .month = query.date, let date = query.date else { return result }
-        var ids: [String] = []
-        result.enumerateObjects { asset, _, _ in
-            if let created = asset.creationDate, date.matches(created, in: calendar) {
-                ids.append(asset.localIdentifier)
-            }
-        }
-        return MediaFetch.identifiers(ids)
+        return parts.isEmpty ? nil : NSCompoundPredicate(andPredicateWithSubpredicates: parts)
     }
 
-    /// Identifiers of every visible item in albums whose names contain all the terms.
-    nonisolated private static func assetIDs(inAlbumsMatching terms: [String]) -> [String] {
-        var ids: [String] = []
-        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
-        collections.enumerateObjects { collection, _, _ in
-            guard collection.assetCollectionSubtype != .albumCloudShared,
-                  let title = collection.localizedTitle?.lowercased(),
-                  terms.allSatisfy({ title.contains($0) })
+    private static func oneOf(_ ids: [String]) -> NSPredicate {
+        NSPredicate(format: "localIdentifier IN %@", ids)
+    }
+
+    private static func items(inSmartAlbum subtype: PHAssetCollectionSubtype) -> [String] {
+        PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
+            .firstObject
+            .map { identifiers(of: MediaFetch.collection($0)) } ?? []
+    }
+
+    /// Everything in the albums and collections whose names contain all the terms.
+    private func items(inListsNamed terms: [String]) -> [String] {
+        var ids = collections.filter { SearchQuery.name($0.name, contains: terms) }.flatMap(\.items.ids)
+        let albums = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        albums.enumerateObjects { album, _, _ in
+            guard album.assetCollectionSubtype != .albumCloudShared,
+                  let title = album.localizedTitle, SearchQuery.name(title, contains: terms)
             else { return }
-            ids += identifiers(of: MediaFetch.collection(collection))
+            ids += Self.identifiers(of: MediaFetch.collection(album))
         }
         return ids
     }
 
-    nonisolated private static func identifiers(of result: PHFetchResult<PHAsset>) -> [String] {
+    private static func identifiers(of result: PHFetchResult<PHAsset>) -> [String] {
         var ids: [String] = []
         ids.reserveCapacity(result.count)
         result.enumerateObjects { asset, _, _ in ids.append(asset.localIdentifier) }
