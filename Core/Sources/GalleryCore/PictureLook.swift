@@ -2,9 +2,10 @@
 ///
 /// The picture is squeezed into a 16 x 16 grid of brightness values, and each cell keeps one of
 /// three answers: clearly brighter than its surroundings, clearly darker, or neither. That ignores
-/// recompression, resizing and lighting. Two looks are compared with the grids moved by up to one
-/// cell, so a shot framed slightly differently still matches. The average color and the shape have
-/// to agree too.
+/// recompression, resizing and lighting. The average color and the shape have to agree too.
+///
+/// Two looks prove little on their own: any two photos of a horizon agree quite well. Photos taken
+/// minutes apart are another matter, so `isSimilar` asks for far less of them.
 ///
 /// This is not the Android app's hash, which compares 9 x 8 cells with their neighbours. At that
 /// size most pages of text look the same. `docs/adr/IOS-0001` has the measurements.
@@ -31,12 +32,15 @@ public struct PictureLook: Codable, Equatable, Sendable {
 
     /// How well the clear cells of two pictures have to agree, in percent: 100 is a perfect match,
     /// 0 is what unrelated pictures score.
-    static let minAgreement = 67
-    /// Screenshots are never framed by hand, so they have to match in place, and closely: two chats
-    /// or two forms differ only in their words.
-    static let minScreenshotAgreement = 85
-    /// How far apart the average red, green or blue may be, out of 255.
-    static let maxColorDistance = 32
+    static let minAgreement = 90
+    /// The same for two photos taken one soon after the other. Their grids are also compared moved by
+    /// up to one cell, because nobody holds a camera quite still.
+    static let minAgreementNearInTime = 55
+    /// Up to this many seconds apart, two photos count as near in time.
+    static let nearInTime = 300.0
+    /// How far apart the average red, green or blue may be, out of 255. Cameras often expose the next
+    /// shot differently.
+    static let maxColorDistance = 48
     /// 3 %. A resized copy's sides are rounded to whole pixels, so its shape is never quite equal.
     static let maxAspectDifference = 0.03
 
@@ -137,10 +141,14 @@ public struct PictureLook: Codable, Equatable, Sendable {
     }
 
     /// Whether two pictures look alike enough to review side by side. It is a suggestion, never
-    /// proof: only the owner decides that one of them can go.
-    public func isSimilar(to other: PictureLook) -> Bool {
-        LookMatcher(self).matches(other)
+    /// proof: only the owner decides that one of them can go. `secondsApart` is the time between the
+    /// two, or nil when it isn't known.
+    public func isSimilar(to other: PictureLook, secondsApart: Double? = nil) -> Bool {
+        LookMatcher(self).isSimilar(other, isNearInTime: secondsApart.map { abs($0) <= Self.nearInTime } ?? false)
     }
+
+    /// Nothing in the picture stands out, as in a photo of a wall, so there is nothing to compare.
+    public var isPlain: Bool { brighter == .zero && darker == .zero }
 }
 
 /// Compares one picture with many. The moved copies of its grid are worked out once.
@@ -175,18 +183,34 @@ struct LookMatcher {
         }
     }
 
-    func matches(_ other: PictureLook) -> Bool {
-        func far(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) > PictureLook.maxColorDistance }
-        if far(look.red, other.red) || far(look.green, other.green) || far(look.blue, other.blue) { return false }
-        guard abs(look.aspect - other.aspect) <= PictureLook.maxAspectDifference * max(look.aspect, other.aspect)
-        else { return false }
-        if look.isScreenshot || other.isScreenshot {
-            return agrees(other, at: centered, percent: PictureLook.minScreenshotAgreement)
+    /// Whether two pictures look alike, judged by how long after each other they were taken.
+    ///
+    /// Screenshots get no allowance for time. Nobody reframes one, and two of the same app taken in a
+    /// row differ only in their words.
+    func isSimilar(_ other: PictureLook, isNearInTime: Bool) -> Bool {
+        guard hasSameShape(other), hasColor(of: other, within: PictureLook.maxColorDistance) else { return false }
+        guard isNearInTime, !look.isScreenshot, !other.isScreenshot else {
+            return !look.isPlain && agrees(other, at: centered, percent: PictureLook.minAgreement)
         }
-        if agrees(other, at: centered, percent: PictureLook.minAgreement) { return true }
+        if agrees(other, at: centered, percent: PictureLook.minAgreementNearInTime) { return true }
         // A picture moved by a cell still agrees a little where it is; most unrelated ones stop here.
         guard agrees(other, at: centered, percent: 0) else { return false }
-        return moved.contains { agrees(other, at: $0, percent: PictureLook.minAgreement) }
+        return moved.contains { agrees(other, at: $0, percent: PictureLook.minAgreementNearInTime) }
+    }
+
+    /// Whether the other picture may be this one, saved again. `PictureDetail` or the files decide.
+    func mayBeCopy(_ other: PictureLook) -> Bool {
+        hasSameShape(other) && hasColor(of: other, within: PictureDetail.maxColorDifference)
+            && !look.isPlain && agrees(other, at: centered, percent: PictureLook.minAgreement)
+    }
+
+    private func hasSameShape(_ other: PictureLook) -> Bool {
+        abs(look.aspect - other.aspect) <= PictureLook.maxAspectDifference * max(look.aspect, other.aspect)
+    }
+
+    private func hasColor(of other: PictureLook, within limit: Int) -> Bool {
+        func isClose(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) <= limit }
+        return isClose(look.red, other.red) && isClose(look.green, other.green) && isClose(look.blue, other.blue)
     }
 
     /// The share of clear cells that say the same in both pictures, less the share that say the

@@ -105,6 +105,50 @@ enum Gallery {
     static func settle(_ seconds: TimeInterval = 1.5) {
         _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: seconds)
     }
+
+    /// Looks twice a second until something is true. Returns false when the time is up.
+    static func wait(_ timeout: TimeInterval, until isTrue: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !isTrue() {
+            guard Date() < deadline else { return false }
+            settle(0.5)
+        }
+        return true
+    }
+}
+
+/// A question that iOS asks over an app, such as whether it may delete photos. Which process shows it
+/// depends on the iOS version.
+@MainActor
+struct SystemQuestion {
+    let app: XCUIApplication
+
+    /// The button with this label, in which `?` stands for any character and `*` for any text.
+    private func button(_ label: String) -> XCUIElement? {
+        for host in [Gallery.springboard, app] {
+            let button = host.alerts.buttons.matching(NSPredicate(format: "label LIKE[c] %@", label)).firstMatch
+            if button.exists { return button }
+        }
+        return nil
+    }
+
+    func shows(_ label: String, within timeout: TimeInterval = 30) -> Bool {
+        Gallery.wait(timeout) { button(label) != nil }
+    }
+
+    /// Answers the question when it shows. XCUITest can see it before it has finished appearing, and a tap
+    /// goes nowhere then, so this taps until the question is gone.
+    func answer(_ label: String, within timeout: TimeInterval = 30) -> Bool {
+        guard shows(label, within: timeout) else { return false }
+        for _ in 0..<5 {
+            Gallery.settle(1)
+            if let button = button(label), button.isHittable {
+                button.tap()
+            }
+            if Gallery.wait(3, until: { button(label) == nil }) { return true }
+        }
+        return false
+    }
 }
 
 extension XCTestCase {
@@ -113,6 +157,15 @@ extension XCTestCase {
     func capture(_ name: String) {
         Gallery.settle()
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Attaches what XCUITest sees of an app, as text kept when the test passes or skips too.
+    @MainActor
+    func attachTree(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(string: app.debugDescription)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

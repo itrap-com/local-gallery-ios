@@ -8,8 +8,8 @@ struct CleanDuplicatesRoute: Hashable {}
 
 /// Finds copies, shows them side by side and deletes the ones the owner selects.
 ///
-/// Identical copies start selected, because nothing in the picture is lost. Similar photos start
-/// unselected: each one is a different photo until the owner says otherwise.
+/// Duplicates start selected when nothing is lost with them. Similar photos start unselected: each one
+/// is a different photo until the owner says otherwise.
 struct CleanDuplicatesScreen: View {
     @Environment(PhotoLibraryModel.self) private var library
     @Environment(DuplicateCleaner.self) private var cleaner
@@ -23,6 +23,8 @@ struct CleanDuplicatesScreen: View {
 
     var body: some View {
         content
+            .undoToast(library.undo)
+            .safeAreaInset(edge: .bottom) { deleteBar }
             .navigationTitle("Clean Duplicates")
             .navigationBarTitleDisplayMode(.inline)
             // A scan needs Gallery in front, so the screen stays on while the owner waits for it.
@@ -61,52 +63,65 @@ struct CleanDuplicatesScreen: View {
     private var content: some View {
         switch cleaner.phase {
         case .choosing:
-            ScanChooser(isLimited: library.access == .limited, start: cleaner.start)
+            ScanChooser(
+                isLimited: library.access == .limited,
+                keptGroupCount: library.keptGroups.value.groups.count,
+                start: cleaner.start,
+                showKeptGroups: cleaner.forgetKeptGroups
+            )
         case .scanning(let progress):
             ScanProgress(progress: progress, cancel: cleaner.stop)
-        case .reviewing(let checkedCount, let unreadableCount, let foundSome):
+        case .reviewing(let outcome):
             if cleaner.review.groups.isEmpty {
                 MessageScreen(
                     symbol: "checkmark.circle",
-                    title: foundSome ? "Nothing left to review" : emptyTitle,
-                    message: [
-                        foundSome ? nil : "Gallery checked \(checkedCount.formatted()) \(cleaner.kind == .similar ? "photos" : "photos and videos").",
-                        Self.unreadableNote(unreadableCount, kind: cleaner.kind),
-                    ].compactMap { $0 }.joined(separator: " "),
+                    title: outcome.foundSome ? "Nothing left to review" : emptyTitle,
+                    message: ([
+                        outcome.foundSome
+                            ? "Deleted items take up space until they leave Recently Deleted in Photos."
+                            : "Gallery checked \(outcome.checkedCount.formatted()) \(cleaner.kind == .similar ? "photos" : "photos and videos").",
+                    ] + notes(outcome)).joined(separator: " "),
                     actionTitle: "Scan Again",
                     action: { cleaner.start(cleaner.kind) },
                     secondActionTitle: "Choose Another Scan",
                     secondAction: cleaner.stop
                 )
             } else {
-                reviewList(unreadableCount)
+                reviewList(outcome)
             }
         }
     }
 
     private var emptyTitle: String {
-        cleaner.kind == .similar ? "No similar photos found" : "No identical copies found"
+        cleaner.kind == .similar ? "No similar photos found" : "No duplicates found"
     }
 
-    private static func unreadableNote(_ count: Int, kind: DuplicateKind) -> String? {
-        guard count > 0 else { return nil }
-        let items = count == 1 ? "1 item" : "\(count.formatted()) items"
-        return kind == .similar
-            ? "\(items) couldn't be checked, because this iPhone has no preview of them."
-            : "\(items) couldn't be checked. Their originals may be only in iCloud, and Gallery doesn't download them. Similar Photos can still compare most photos."
+    /// What a scan left out.
+    private func notes(_ outcome: DuplicateCleaner.Outcome) -> [String] {
+        var notes: [String] = []
+        if outcome.unreadableCount > 0 {
+            let items = outcome.unreadableCount == 1 ? "1 item" : "\(outcome.unreadableCount.formatted()) items"
+            notes.append(cleaner.kind == .similar
+                ? "\(items) couldn't be checked, because this iPhone has no preview of them."
+                : "\(items) couldn't be checked. Their originals may be only in iCloud, and Gallery doesn't download them.")
+        }
+        if outcome.keptGroupCount > 0 {
+            notes.append(outcome.keptGroupCount == 1
+                ? "1 group you chose to keep isn't shown."
+                : "\(outcome.keptGroupCount.formatted()) groups you chose to keep aren't shown.")
+        }
+        return notes
     }
 
     // MARK: Review
 
-    private func reviewList(_ unreadableCount: Int) -> some View {
+    private func reviewList(_ outcome: DuplicateCleaner.Outcome) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(summary)
-                    Text("Deleted items also leave their albums in Photos. The one you keep takes their place in your Gallery favorites and collections.")
-                    if let note = Self.unreadableNote(unreadableCount, kind: cleaner.kind) {
-                        Text(note)
-                    }
+                    Text(consequences)
+                    ForEach(notes(outcome), id: \.self) { Text($0) }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -117,23 +132,28 @@ struct CleanDuplicatesScreen: View {
                 }
             }
             .padding(16)
+            .disabled(cleaner.isDeleting)
         }
-        .safeAreaInset(edge: .bottom) { deleteBar }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if cleaner.kind == .identical {
-                        Button("Select All Other Copies") { cleaner.setOthersMarked(true) }
+                if cleaner.isDeleting {
+                    ProgressView()
+                        .accessibilityLabel("Deleting")
+                } else {
+                    Menu {
+                        if cleaner.kind == .duplicates {
+                            Button("Select Suggested Copies", action: cleaner.markSuggested)
+                        }
+                        Button("Deselect All", action: cleaner.clearMarks)
+                            .disabled(cleaner.review.marked.isEmpty)
+                        Divider()
+                        Button("Scan Again") { cleaner.start(cleaner.kind) }
+                        Button("Choose Another Scan", action: cleaner.stop)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
                     }
-                    Button("Deselect All") { cleaner.setOthersMarked(false) }
-                        .disabled(cleaner.review.marked.isEmpty)
-                    Divider()
-                    Button("Scan Again") { cleaner.start(cleaner.kind) }
-                    Button("Choose Another Scan", action: cleaner.stop)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                    .accessibilityLabel("Scan options")
                 }
-                .accessibilityLabel("Scan options")
             }
         }
     }
@@ -141,25 +161,42 @@ struct CleanDuplicatesScreen: View {
     private var summary: String {
         let count = cleaner.review.groups.count
         let groups = count == 1 ? "1 group" : "\(count.formatted()) groups"
-        return cleaner.kind == .identical
-            ? "\(groups) of identical copies. In each, one copy stays and the others are selected."
+        return cleaner.kind == .duplicates
+            ? "\(groups) of copies. The best one stays in each. Identical copies and smaller still photos start selected, unless they have something it lacks, such as an earlier date, a location or edits."
             : "\(groups) of photos that look alike. Compare them, then select the ones you don't need."
+    }
+
+    /// What else a deletion does.
+    private var consequences: String {
+        let handover = library.access == .limited
+            ? "The one that stays takes the others' place in your collections and favorites. With limited access, Gallery can't see your albums, so deleted items just leave them."
+            : "The one that stays takes the others' place in your albums, collections and favorites."
+        return handover + " Deleted items take up space until they leave Recently Deleted in Photos."
     }
 
     @ViewBuilder
     private var deleteBar: some View {
         let count = cleaner.review.markedCount()
         if count > 0 {
-            Button(role: .destructive) {
-                Task { await cleaner.delete() }
-            } label: {
-                Text("Delete \(count.formatted()) Selected\(cleaner.review.markedSize().suffix)")
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 10) {
+                if cleaner.isOverdue {
+                    Text("iOS isn't done yet. If you already confirmed, keep Gallery open, because many items can take a while. If iOS never asked, close Gallery in the app switcher and open it again. iOS can't delete some RAW photos for other apps. Photos can.")
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The list has to stay visible at the largest text sizes.
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+                Button(role: .destructive) {
+                    Task { await cleaner.delete() }
+                } label: {
+                    Text("Delete \(count.formatted()) Selected\(cleaner.review.markedSize().suffix)")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(.red)
+                .disabled(cleaner.isDeleting)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .tint(.red)
-            .disabled(cleaner.isDeleting)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.bar)
@@ -180,7 +217,9 @@ extension SizeTotal {
 
 private struct ScanChooser: View {
     let isLimited: Bool
-    let start: (DuplicateKind) -> Void
+    let keptGroupCount: Int
+    let start: (CleanupKind) -> Void
+    let showKeptGroups: () -> Void
 
     var body: some View {
         ScrollView {
@@ -189,27 +228,37 @@ private struct ScanChooser: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 choice(
-                    .identical,
+                    .duplicates,
                     symbol: "equal.square",
-                    title: "Identical Copies",
-                    text: "Photos and videos whose files match exactly. The first scan reads many files, so it can take a few minutes."
+                    title: "Duplicates",
+                    text: "Photos and videos saved more than once, including smaller copies from messages. The best one stays."
                 )
                 choice(
                     .similar,
                     symbol: "square.on.square",
                     title: "Similar Photos",
-                    text: "Photos that look alike, such as several tries at one shot. Nothing is selected until you choose."
+                    text: "Different photos that look alike, such as several tries at one shot. Nothing is selected until you choose."
                 )
-                Text("Gallery compares everything on this iPhone. Hidden items and bursts are left out, and nothing is downloaded from iCloud.")
+                Text("The first scan looks at every item, so it can take a few minutes. It runs on this iPhone, and nothing is downloaded from iCloud. Hidden items and bursts are left out.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
+                if keptGroupCount > 0 {
+                    AdaptiveRow {
+                        Text(keptGroupCount == 1 ? "1 group you chose to keep is left out too." : "\(keptGroupCount.formatted()) groups you chose to keep are left out too.")
+                            .foregroundStyle(.secondary)
+                    } trailing: {
+                        Button("Show Again", action: showKeptGroups)
+                            .fontWeight(.semibold)
+                    }
+                    .font(.footnote)
+                }
             }
             .padding(16)
         }
     }
 
-    private func choice(_ kind: DuplicateKind, symbol: String, title: String, text: String) -> some View {
+    private func choice(_ kind: CleanupKind, symbol: String, title: String, text: String) -> some View {
         Button {
             start(kind)
         } label: {
@@ -256,12 +305,12 @@ private struct ScanProgress: View {
             case .reading(let done, let total):
                 ProgressView(value: Double(done), total: Double(max(total, 1)))
                 Text("Checked \(done.formatted()) of \(total.formatted())")
-            case .confirming(let done, let total):
-                ProgressView(value: Double(done), total: Double(max(total, 1)))
-                Text("Compared \(done.formatted()) of \(total.formatted()) likely copies")
             case .grouping:
                 ProgressView()
-                Text("Comparing photos with each other")
+                Text("Comparing them with each other")
+            case .confirming(let count, let share):
+                ProgressView(value: share)
+                Text("Checking \(count.formatted()) likely copies")
             }
             Text("Keep Gallery open. You can use its other tabs meanwhile.")
                 .font(.footnote)
@@ -313,7 +362,8 @@ private struct CopyGroupCard: View {
                     Button("Delete \(count)\(cleaner.review.markedSize(in: group.id).suffix)", role: .destructive) {
                         Task { await cleaner.delete(in: group.id) }
                     }
-                    .disabled(cleaner.isDeleting)
+                } else {
+                    Button("Keep All") { cleaner.keepAll(in: group.id) }
                 }
             }
         }
@@ -411,13 +461,32 @@ private struct CopyTile: View {
         cleaner.assets[copy.id]?.creationDate?.formatted(date: .abbreviated, time: .shortened)
     }
 
+    /// How it compares with the copy that stays, and what else there is to it.
     private var traits: [String?] {
-        guard let asset = cleaner.assets[copy.id] else { return [] }
+        guard let asset = cleaner.assets[copy.id], let kept = group.kept else { return [] }
+        let relation = cleaner.kind == .duplicates && copy.id != kept.id ? copy.relation(to: kept) : nil
         return [
-            copy.worth.contains(.inAlbum) ? "In an album" : nil,
-            copy.worth.contains(.motion) ? "Live" : nil,
+            relation?.title,
+            relation != nil && copy.isOlder(than: kept) ? "Older" : nil,
+            copy.worth.contains(.location) && !kept.worth.contains(.location) ? "Has location" : nil,
+            copy.worth.contains(.motion) ? (asset.mediaSubtypes.contains(.photoLive) ? "Live" : "Animated") : nil,
+            asset.mediaSubtypes.contains(.photoDepthEffect) ? "Portrait" : nil,
+            copy.worth.contains(.raw) ? "RAW" : nil,
             asset.hasAdjustments ? "Edited" : nil,
+            cleaner.review.spared.contains(copy.id) ? "Kept before" : nil,
         ]
+    }
+}
+
+extension CopyCandidate.Relation {
+    fileprivate var title: String {
+        switch self {
+        case .identical: "Identical"
+        case .smaller: "Smaller"
+        // Another file, or one that couldn't be read.
+        case .sameSize: "Looks the same"
+        case .larger: "Larger"
+        }
     }
 }
 

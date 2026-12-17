@@ -127,7 +127,7 @@ struct AlbumsScreen: View {
                 UtilityRow(
                     symbol: "square.on.square",
                     title: "Clean Duplicates",
-                    caption: "Find identical copies and similar photos"
+                    caption: "Find photos saved twice and similar ones"
                 )
             }
             // No cover and no count: the row reveals nothing until it is unlocked.

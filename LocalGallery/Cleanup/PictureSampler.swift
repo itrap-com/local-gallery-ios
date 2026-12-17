@@ -2,36 +2,84 @@ import GalleryCore
 import Photos
 import UIKit
 
-/// Works out what a photo looks like from a small version that is already on this iPhone. It shows
-/// the photo as edited, and works for most originals that are only in iCloud too.
+/// Works out what a photo or the first frame of a video looks like, from a small version that is
+/// already on this iPhone. It shows the photo as edited, and works for most originals that are only in
+/// iCloud too.
+///
+/// The functions that take an asset block while iOS prepares the small version, so they are never
+/// called on the main thread.
 enum PictureSampler {
-    /// Blocks while iOS prepares the small version, so it is never called on the main thread.
     static func look(of asset: PHAsset) -> PictureLook? {
         autoreleasepool {
-            guard let image = thumbnail(of: asset, quality: .highQualityFormat)
-                ?? thumbnail(of: asset, quality: .fastFormat)
-            else { return nil }
+            guard let image = preview(of: asset, side: 160) else { return nil }
             let size = asset.pixelHeight > 0
                 ? CGSize(width: asset.pixelWidth, height: asset.pixelHeight)
                 : image.size
-            return PictureLook(
-                rgba: pixels(of: image),
-                aspect: size.width / size.height,
-                isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot)
+            return look(
+                of: image, aspect: size.width / size.height, isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot)
             )
         }
     }
 
-    private static func thumbnail(of asset: PHAsset, quality: PHImageRequestOptionsDeliveryMode) -> UIImage? {
+    static func look(of image: UIImage, aspect: Double, isScreenshot: Bool = false) -> PictureLook? {
+        PictureLook(
+            rgba: pixels(of: image, width: PictureLook.sampleWidth, height: PictureLook.sampleHeight),
+            aspect: aspect,
+            isScreenshot: isScreenshot
+        )
+    }
+
+    /// Returns nil when this iPhone only has a version that is too small to tell copies apart.
+    ///
+    /// The version asked for first is four times as large as the drawing. iOS may make it in one way for
+    /// an original and in another for its copy, and at that size it makes little difference.
+    ///
+    /// Of a photo that is only in iCloud, iOS keeps a version of about 342 x 256 pixels. It hands that
+    /// out when asked for a small one, and a tiny one when asked for more
+    /// (https://github.com/mluisbrown/PhotoKitBug).
+    static func detail(of asset: PHAsset) -> PictureDetail? {
+        autoreleasepool {
+            for side in [4 * PictureDetail.sampleSide, PictureDetail.sampleSide] {
+                if let image = preview(of: asset, side: CGFloat(side)), fillsDrawing(image, of: asset) {
+                    return detail(of: image)
+                }
+            }
+            return nil
+        }
+    }
+
+    /// Whether a version is at least as large as the drawing in both directions, or all there is of a
+    /// small picture. One that had to be enlarged is blurred, and looks unlike a sharp one of its copy.
+    private static func fillsDrawing(_ image: UIImage, of asset: PHAsset) -> Bool {
+        let sides = [image.size.width * image.scale, image.size.height * image.scale]
+        let original = min(asset.pixelWidth, asset.pixelHeight)
+        let needed = original > 0 ? min(original, PictureDetail.sampleSide) : PictureDetail.sampleSide
+        // A panorama stays flatter than the drawing. Every version of it is blurred in the same way.
+        return sides.allSatisfy { $0 >= CGFloat(needed) }
+            || sides.contains { $0 >= CGFloat(3 * PictureDetail.sampleSide) }
+    }
+
+    /// Reads the picture at its own size, because `PictureDetail` makes it smaller in a way of its own. Only
+    /// one that is larger than asked for is drawn smaller.
+    static func detail(of image: UIImage) -> PictureDetail? {
+        let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let share = min(1, CGFloat(4 * PictureDetail.sampleSide) / max(size.width, size.height))
+        let width = max(1, Int((size.width * share).rounded()))
+        let height = max(1, Int((size.height * share).rounded()))
+        return PictureDetail(rgba: pixels(of: image, width: width, height: height), width: width, height: height)
+    }
+
+    /// The best version on this iPhone, up to `side` pixels long.
+    private static func preview(of asset: PHAsset, side: CGFloat) -> UIImage? {
         let options = PHImageRequestOptions()
         options.isSynchronous = true
-        options.deliveryMode = quality
+        options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = false
         var result: UIImage?
         PHImageManager.default().requestImage(
             for: asset,
-            targetSize: CGSize(width: 160, height: 160),
+            targetSize: CGSize(width: side, height: side),
             contentMode: .aspectFit,
             options: options
         ) { image, _ in
@@ -40,10 +88,8 @@ enum PictureSampler {
         return result
     }
 
-    /// Squeezes the picture into the sample size, on white, as RGBA bytes from the top row down.
-    private static func pixels(of image: UIImage) -> [UInt8] {
-        let width = PictureLook.sampleWidth
-        let height = PictureLook.sampleHeight
+    /// The picture drawn at the given size, on white, as RGBA bytes from the top row down.
+    private static func pixels(of image: UIImage, width: Int, height: Int) -> [UInt8] {
         var bytes = [UInt8](repeating: 255, count: width * height * 4)
         bytes.withUnsafeMutableBytes { buffer in
             guard let context = CGContext(

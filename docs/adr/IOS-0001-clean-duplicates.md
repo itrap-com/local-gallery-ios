@@ -2,15 +2,20 @@
 
 ## Status
 
-**Proposed**, 2026-12-16. Implemented in the same change; merging it accepts it.
+**Proposed**, 2026-12-16; revised 2026-12-17 after measurements on real photos. Implemented in the same
+change; merging it accepts it.
 
 iOS decisions are numbered `IOS-0001` and up, so they never collide with the Android app's ADR numbers.
 
 ## Context
 
 Android has Clean Duplicates: identical copies (CAP-089), similar photos (CAP-090), and favorites and
-collections that follow the copy that stays (CAP-091). iOS needs the same, with three differences:
+collections that follow the copy that stays (CAP-091). iOS needs the same, with these differences:
 
+- **Identical files are the smaller part of the problem.** Most copies come from messengers and cloud
+  services, which make them smaller or compress them again. That is what people ask duplicate cleaners
+  for, along with a sensible choice of the copy that stays
+  ([example](https://github.com/ente/ente/discussions/764)).
 - **PhotoKit has no file size to ask for.** The public property starts with iOS 27, and Gallery
   supports iOS 18. Android skips most files by comparing sizes first. iOS needs another way.
 - **Android's similar-photo hash doesn't separate pages of text.** It is a 64-bit dHash (9 x 8 cells,
@@ -22,98 +27,197 @@ collections that follow the copy that stays (CAP-091). iOS needs the same, with 
 
 ## Decision
 
-### Identical copies
+There are two scans. **Duplicates** finds one picture that was saved more than once, and suggests what to
+delete. **Similar Photos** finds different pictures that look alike, and suggests nothing.
 
-A scan reads as little as it can, in three steps. Each step only looks at items that still match
-another one:
+### Duplicates
 
-1. the same kind (photo or video) and pixel size
-2. the same first 64 KB of the original (SHA-256)
-3. the same content: SHA-256 over every file PhotoKit lists for the item, which can be the original,
-   a Live Photo's motion, a RAW version, the edited versions and the edits themselves
+Each step only looks at what the one before it left over:
 
-An edited photo is therefore never identical to its original. No kind of file is skipped: a skipped one
-could make two different items look identical.
+1. **A look at every item.** The look is a 16 x 16 grid in which every cell is clearly brighter than its
+   surroundings (up to 7 x 7 cells), clearly darker, or neither. "Clearly" means by more than half the
+   picture's own spread, and by more than one brightness level. Likely copies agree by at least 90 %,
+   their average colors differ by at most 8 of 255, and their shapes by at most 3 %.
+2. **The files**, when likely copies have the same pixel size and the same first 64 KB. Two items are
+   identical when SHA-256 gives the same result for every file PhotoKit lists: the original, a Live
+   Photo's motion, a RAW version, the edited versions and the edits themselves. An edited photo is
+   therefore never identical to its original. No kind of file is skipped: a skipped one could make two
+   different items look identical.
+3. **A closer look** at the other likely copies, with 128 x 128 brightness values and 16 x 16 colors.
+   In copies no brightness value differs by more than 12 of 255 and no color by more than 8. In another
+   shot of the same scene something has moved, and some values differ by far more. Gallery works these
+   values out itself from a version of up to 1024 pixels, and doesn't leave that to iOS: a crude way to
+   make a picture smaller moves its edges, differently at every size.
+
+Two kinds of items need extra care:
+
+- **Plain pictures**, such as a photo of the night sky, show too little to compare. Only their files
+  count. The same goes for items without a preview.
+- **Videos:** only the first frame is compared, and a camera on a wall makes many videos that start and
+  last the same. So a video in another file counts only if it also has another pixel size and the same
+  length within a quarter of a second.
+
+In a group, every member is a copy of every other one. So the rest are copies of whichever one stays.
+
+### Which copy stays
+
+The scan suggests one, and one tap picks another. It goes by these points, in this order:
+
+1. the most pixels
+2. a Live Photo or an animated picture before a still
+3. one that knows where it was taken
+4. the oldest, by the minute. A copy saved from a message usually has the date it was saved.
+5. a favorite, then one in an album or collection
+6. the larger file, which is usually the less compressed
+
+Favorites and albums come late, because the copy that stays takes them over.
+
+### What starts selected
+
+**Identical copies and smaller still photos**, when the one that stays has all that Gallery can see in
+them. These never start selected:
+
+- a copy that is **older** than the one that stays, by more than a minute. It has the date the picture
+  was taken, or is even the original that a larger one was made from.
+- a copy that knows **where it was taken**, when the one that stays doesn't
+- a smaller **video, Live Photo or animated picture**, because only a still of it was compared
+- a smaller photo with **edits, a RAW file or the depth of a Portrait photo**. More pixels don't make up for
+  those.
+- a copy the owner **chose to keep** before, with Keep All. When another copy joins that group, only the new
+  one can start selected.
+- another file with as many pixels, or of unknown size. Gallery can't tell which of the two is better, so it
+  says "Looks the same" and leaves it to the owner.
+
+Picking another copy to stay applies the same rules again, so a better copy doesn't stay selected.
 
 ### Similar photos
 
-Each photo gets a **look**: a 16 x 16 grid in which every cell is clearly brighter than its
-surroundings (up to 7 x 7 cells), clearly darker, or neither. "Clearly" means by more than half the
-picture's own spread, and by more than one brightness level. Two looks are similar when:
+Two looks are similar when their shapes differ by at most 3 %, their average colors by at most 48 of 255,
+and their grids agree by at least
 
-- their clear cells agree by at least 67 %, with one grid moved by up to one cell
-- their average colors differ by at most 32 of 255 in each channel
-- their shapes differ by at most 3 %
-- and, if either is a screenshot, they agree by at least 85 % without moving
+- **90 %** at any time. That finds one picture edited in two ways. Below it, almost everything in the
+  measurements was wrong: two photos of a horizon agree quite well.
+- **55 %** when the two were taken within five minutes of each other, also with one grid moved by a cell.
+  That finds several tries at one shot. Screenshots always need 90 %, because two of the same app differ
+  only in their words.
 
-Every photo in a group is similar to the copy the scan suggests keeping. Nothing is chained.
+Every photo in a group is similar to the one the scan suggests keeping. Nothing is chained. That one is a
+favorite, or else has the most pixels: these are different photos, so the owner's earlier choice counts more
+than quality. No photo starts selected, and picking another one never selects one.
 
 ### Review and deletion
 
-- **Nothing goes without the owner.** Identical copies start selected, as on Android. Similar photos
-  start unselected. Both can be compared full screen.
-- **The suggestion to keep** goes to the copy that carries the most (a favorite, then one in an album
-  or collection, then a Live Photo), then the most pixels, then the oldest. One tap picks another.
-- **Picking another copy never selects a similar photo.** Identical copies trade places, so the one
-  that stayed until then is selected instead. A similar photo is a photo of its own, and only the owner
-  selects it.
+- **Nothing goes without the owner.** Copies can be compared full screen, and iOS asks once for everything
+  selected.
+- **The copy that stays takes over** the others' places: Gallery's favorites and collections, and in Photos
+  the owner's albums and the heart. Photos gets all of it in one change with the deletion, so cancelling
+  leaves everything as it was. Shared albums are left out, because adding a photo there would show it to
+  other people. With limited access iOS doesn't show Gallery any albums, and the screen says so.
+- **The tap on Delete settles what goes.** Until iOS has reported back, nothing in the review can be changed,
+  so the screen always shows what iOS asks about.
 - **The library is read again right before deleting.** A group in which the kept copy is gone, or the
-  kept or a selected copy changed after the scan, is left alone, and Gallery says so.
+  kept or a selected copy changed after the scan, is left alone, and Gallery says so. Going through many
+  albums takes time, so iOS is only asked once another look at the library changes nothing.
 - **When the kept copy is gone, nothing in its group stays selected.** The others were selected because
-  that copy would stay, and similar photos may not look like the one that takes its place.
-- **iOS asks once**, for everything selected.
-- **The kept copy takes over** the deleted ones' places in Gallery's favorites and collections.
-  Gallery doesn't add the kept copy to albums in Photos; the screen says that a deleted copy leaves
-  them.
+  that copy would stay.
+- **Keep All** takes a group out of the review and remembers it, so later scans leave it out until another
+  copy joins. It can be undone, and one button brings all of these groups back.
 - **Left out of every scan:** items hidden in Gallery, bursts (deleting a burst's cover would affect
-  all of its shots), shared albums, and items iOS won't let Gallery delete.
+  all of its shots), shared albums, and items iOS won't let Gallery delete. Shots the owner picked from a
+  burst are photos of their own in Photos, so they count.
 
 ## Measurements
 
-Made on a desktop computer with the Swift code in `Core/` (its Android counterpart was rebuilt in
-Python from the Android source). The pictures are system wallpapers and generated pages and chats; no
-personal photos were used. Android's column comes from a separate random sample of the same generators.
+Made on a desktop computer with the Swift code in `Core/`. The small versions that iOS would make were
+imitated, so results on an iPhone can differ a little. No personal photos were used. Three public
+collections stood in for them: INRIA Copydays (157 photos), INRIA Holidays (1,491) and MIRFLICKR
+(25,000).
 
-**Different pictures called similar (lower is better)**
+**Is it recognized as the same picture?** (Copydays)
 
-| pictures | Android's rule | this rule |
+| copy | recognized |
+|---|---|
+| 4096, 1600, 1280 or 1080 pixels long, as messengers send them | 98.7 % |
+| sent on, so compressed twice | 98.7 % |
+| same size, compressed harder | 98.7 % |
+| 640 pixels long | 98.1 % |
+| colors slightly off | 98.7 % |
+| sharpened | 86.0 % |
+| 320 pixels long | 79.6 % |
+| **not a copy** | |
+| the next shot, moved by 0.2 % of the width or more | 0 % |
+| the next shot, moved by 0.1 % | 7.0 % |
+| the next shot, turned by 0.3 degrees | 0.6 % |
+| from a tripod, 4 / 8 / 15 % of the picture changed | 1.3 / 1.3 / 1.9 % |
+| from a tripod, nothing changed | 98.7 % |
+| a black-and-white version | 0 % |
+
+- The missing 1.3 % are two photos that are too plain to tell.
+- Two shots from a tripod in which nothing moved can't be told from a copy. Usually they have as many pixels,
+  and then neither starts selected. If the camera changed its resolution in between, the smaller one does.
+- In the 26,491 photos of the other two collections, the scan calls four pairs the same picture. All four
+  are.
+- **Originals that are only in iCloud:** iOS keeps a version of about 342 x 256 pixels and hands it out
+  only when asked for a small one ([report](https://github.com/mluisbrown/PhotoKitBug), 2016). Compared
+  with that, 98.7 % of the 1600-pixel copies and 98.1 % of the 640-pixel copies are recognized.
+- **How iOS makes the small versions** isn't documented. Eight ways were tried, from good to crude, for the
+  photo and for its copy, in all 64 combinations. On average 96.3 % of the 640-pixel copies are recognized,
+  and 79.0 % in the worst combination. If iOS also made the last step, from 1024 pixels to the values that
+  are compared, the average would be 95.0 % with a good method, 7.0 % with a simple one and 0.2 % with the
+  crudest.
+
+**Are similar photos really similar?**
+
+| | 67 % at any time, as first planned | this rule |
 |---|---|---|
-| wallpapers (3,987 pairs) | 0.6 % | 0.25 %: 10 pairs, all one artwork in several sizes |
-| pages of text (44,850 pairs) | 68.7 % | 0.02 % |
-| pages of text, photographed (44,850 pairs) | 22.1 % | 0.00 % |
-| chat screenshots (44,850 pairs each, light and dark) | 0.1 % / 0.0 % | 0.00 % / 0.00 % |
+| Holidays | 116 pairs, 42 of them from different scenes | 143 pairs taken within five minutes, 2 of them wrong |
+| MIRFLICKR | 174 pairs, nearly all wrong | 7 pairs, each one picture edited in two ways |
 
-**The same picture, changed (higher is better)**
+In Holidays that makes 102 groups with 222 photos, at most 5 in one. Every group shows repeated tries at
+one view.
 
-| change | Android's rule | this rule |
-|---|---|---|
-| JPEG quality 35, or resized to 25 % | 100 % | 100 % |
-| noise | 97.8 % | 100 % |
-| 15 % darker | 100 % | 97.8 % |
-| turned by 1 degree | 97.8 % | 100 % |
-| framed 2 / 4 / 7 % differently | 60 / 24 / 10 % | 98 / 90 / 91 % |
-| zoomed by 8 % | 42 % | 77 % |
-| subject moved, framing and light changed | not measured | 98.9 % |
-| one page photographed twice | 30 % | 74.7 % |
-| chat saved again at half size | 96 % | 100 % |
+**Are different pages and chats kept apart?** (generated, 44,850 pairs each; pairs called similar)
 
-Comparing 50,000 photos with each other took 5 to 20 seconds, depending on how alike they are.
+| | Android's rule | this rule | this rule, within five minutes |
+|---|---|---|---|
+| scanned pages of text | 68.7 % | 0.00 % | 0.75 % |
+| photographed pages of text | 22.1 % | 0.00 % | 0.05 % |
+| chat screenshots, light and dark | 0.1 % / 0.0 % | 0.00 % | 0.00 % |
 
-**Not measured:** real camera photos, and speed on an iPhone. The limits may need tuning once the
-owner has tried them on a real library. They are four constants in `PictureLook.swift`. Raise
-`ScanCache.formatVersion` only when the look itself is computed differently.
+**Speed:** comparing 25,000 photos with each other takes 1.5 seconds for similar photos and 0.2 seconds
+for duplicates. Making their looks takes far longer: about a minute for 10,000 items in CI's simulator.
+Thousands of shots of one view, as for a time lapse, all need to be compared closely. On a busy computer that
+took 1 to 7 seconds for 5,000 of them and 7 to 82 seconds for 10,000. Of more than 10,000, only identical files
+are found.
+
+**Not measured:** anything on an iPhone with a real library. The limits are constants in
+`PictureLook.swift` and `PictureDetail.swift`. Raise `ScanCache.formatVersion` only when the look itself is
+computed differently.
 
 ## Consequences
 
-- The first scan for identical copies opens most files once, because most photos from one phone have
-  the same pixel size. Later scans read only new and changed items.
-- After a scan for similar photos, Gallery reads the found copies in full to show their sizes.
+- The first scan makes a look of every item. Later scans only do that for new and changed items. The closer
+  look is made anew each time, because it would take 17 KB for each item to keep it.
+- At the end, Gallery reads the found copies in full to show their sizes.
 - A scan needs Gallery in front. iOS suspends it in the background, and no background mode was added.
   About once a minute the scan saves what it has read, so little is lost if iOS ends Gallery.
+- **Space is freed later.** Deleted items stay in Recently Deleted in Photos for up to 30 days. The screen
+  says so, and it is also the way back after a mistake.
+- **Captions and keywords** that the owner added in Photos go with a deleted copy. Apps can only read them
+  from iOS 27 on, and the project doesn't build with that SDK yet.
 - **iCloud Shared Library:** deleting a shared item removes it for the other people too. PhotoKit
   doesn't say which items are shared, so the review can't warn about it.
-- The two apps can disagree about which photos are similar. Android could adopt this rule; that is a
-  decision for its own repository.
+- **Some RAW photos can't be deleted.** With some 48-megapixel ProRAW photos iOS neither asks the owner nor
+  reports back, and then ignores every later change until Gallery is opened anew. Apple knows about it
+  ([FB18720533](https://developer.apple.com/forums/thread/806349)). When iOS takes longer than 15 seconds, the
+  screen says what to do.
+- **Once iOS has asked, Gallery can't take the question back.** If another device deletes the copy that was to
+  stay while the question is open, a yes deletes the rest too. Recently Deleted still has them.
+- **If Gallery is closed after a yes and before iOS has reported back**, the copies that stay don't take over
+  the places in Gallery's own favorites and collections. The albums and hearts in Photos are safe, because
+  they are part of the same change.
+- The two apps can disagree about which photos are copies or similar. Android could adopt this rule; that
+  is a decision for its own repository.
 - **The look is not the portable hash.** The shared organization backup proposed in the dossier
   (`10-architecture-inputs.md`) wants one 64-bit hash that both apps compute the same way. It is still
   to be specified, and this look is never exported.
@@ -121,15 +225,19 @@ owner has tried them on a real library. They are four constants in `PictureLook.
 ## Privacy Impact
 
 - **No new permission, network use, entitlement or dependency.** CryptoKit is part of iOS.
-- **Nothing is downloaded.** An original that is only in iCloud can't be checked for identical copies,
-  and the result says how many items that affects. Similar photos work from the small version iOS
-  already keeps on the phone.
-- **Stored:** for each checked item its identifier, the time it last changed, SHA-256 hashes, its size
-  and its look (the two grids, average color, shape, and whether it is a screenshot). No names, places,
-  albums or pictures. The file is in the caches folder with complete file protection, isn't part of
-  backups, and iOS may delete it at any time.
-- **Forgotten:** items that were deleted, hidden or are no longer visible leave the file at the next
-  scan. Settings > Clear Scan Data deletes it at once.
+- **Nothing is downloaded.** An original that is only in iCloud can't be read in full, so it never counts as
+  identical. The scan compares the small version on the phone instead, and says how many items it couldn't
+  check at all.
+- **Read, but not stored:** whether an item has a location and whether it is in one of the owner's albums, and
+  for likely copies whether they have edits, depth or a RAW file. The scan only notes yes or no.
+- **Stored for the next scan:** for each checked item its identifier, the time it last changed, SHA-256
+  hashes, its size and its look (the two grids, average color, shape, and whether it is a screenshot). No
+  names, places, albums or pictures. The file is in the caches folder with complete file protection, isn't
+  part of backups, and iOS may delete it at any time.
+- **Stored for good:** the identifiers of groups the owner chose to keep. Like favorites they are in
+  Gallery's container with complete file protection, and part of this iPhone's backups.
+- **Forgotten:** items that were deleted, hidden or are no longer visible leave the scan file at the next
+  scan. Settings > Clear Scan Data deletes it at once. "Show Again" forgets the kept groups.
 - Nothing is logged.
 
 ## Alternatives Considered
@@ -142,3 +250,8 @@ owner has tried them on a real library. They are four constants in `PictureLook.
 - **The size from `PHAssetResource`'s undocumented `fileSize`.** It would save reading, but it is not
   public API.
 - **Grouping by chaining neighbours**, as on Android. Rejected for the reason in the context above.
+- **Only identical files**, as first planned. It misses what people want to get rid of.
+- **Selecting copies that only look the same.** It would save taps, but with as many pixels nobody knows
+  which file is better, and a second shot from a tripod looks the same too.
+- **Suggesting the sharpest of several tries.** A slight blur changes the measured sharpness by a factor of
+  1.36. In one of twenty pairs, two good photos of the same view differ by more than 2.

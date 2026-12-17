@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write synthetic media for the iOS evidence workflow: solid-color pictures, never real media.
+"""Write synthetic media for the iOS evidence workflow: made-up pictures, never real media.
 
     python3 scripts/ci/make_fixture_media.py <out-dir> <count>
 
@@ -8,11 +8,17 @@ photo shapes, and the files carry no metadata chunk at all (no EXIF, text or tim
 about a person, place or device is in them. Colors and sizes follow the file number, so every run
 writes the same files.
 
+Unless <count> is 0, it adds a few pictures that were saved more than once, for Clean Duplicates:
+drawn ones with an identical and a smaller copy, and a solid color with an identical one. Their names
+come first, so they are there even when seeding stops early.
+
 Videos need ffmpeg. When it is on PATH, one two-second solid-color MP4 per hundred pictures (at
 least one, at most 50) is written with its metadata stripped; otherwise videos are skipped. The
 last line printed says which, for the CI job summary.
 """
 import colorsys
+import math
+import random
 import shutil
 import struct
 import subprocess
@@ -46,12 +52,67 @@ def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
-def png(width, height, rgb):
-    """A truecolor PNG holding one color: IHDR, IDAT and IEND, nothing else."""
-    row = b"\x00" + bytes(rgb) * width  # filter type 0, then the pixels
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8-bit RGB, no interlace
-    pixels = zlib.compress(row * height, 6)
+def png(width, rows):
+    """A truecolor PNG made of rows of RGB bytes: IHDR, IDAT and IEND, nothing else."""
+    header = struct.pack(">IIBBBBB", width, len(rows), 8, 2, 0, 0, 0)  # 8-bit RGB, no interlace
+    pixels = zlib.compress(b"".join(b"\x00" + row for row in rows), 6)  # filter type 0 in every row
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+
+
+def solid(width, height, rgb):
+    return [bytes(rgb) * width] * height
+
+
+def drawing(seed, width, height):
+    """Boxes and ellipses before a sky: enough to tell a copy of it from any other picture."""
+    pick = random.Random(seed)
+    top, bottom = color(pick.randrange(1000)), color(pick.randrange(1000))
+    shapes = [
+        (pick.uniform(0, width), pick.uniform(0, height), pick.uniform(0.03, 0.2) * width, pick.uniform(0.03, 0.2) * height,
+         bytes(pick.randrange(256) for _ in range(3)), pick.random() < 0.5)
+        for _ in range(40)
+    ]
+    rows = []
+    for y in range(height):
+        down = y / (height - 1)
+        row = bytearray(bytes(round(a + (b - a) * down) for a, b in zip(top, bottom)) * width)
+        for x, middle, half_width, half_height, rgb, is_round in shapes:
+            away = abs(y - middle) / half_height
+            if away < 1:
+                reach = half_width * (math.sqrt(1 - away * away) if is_round else 1)
+                first, end = max(0, int(x - reach)), min(width, int(x + reach))
+                if first < end:
+                    row[3 * first:3 * end] = rgb * (end - first)
+        rows.append(bytes(row))
+    return rows
+
+
+def halved(rows):
+    """The same picture at half the width and height: every pixel is the average of four."""
+    return [
+        bytes((upper[i] + upper[i + 3] + lower[i] + lower[i + 3]) // 4
+              for x in range(0, len(upper), 6) for i in range(x, x + 3))
+        for upper, lower in zip(rows[::2], rows[1::2])
+    ]
+
+
+def write_copies(out):
+    """Pictures that were saved more than once. Returns how many files that makes."""
+    width, height = 1200, 900
+    landscape, portrait = drawing(1, width, height), drawing(2, height, width)
+    plain = png(400, solid(400, 400, (94, 129, 172)))
+    files = {
+        "copies-1-original": png(width, landscape),
+        "copies-1-saved-again": png(width, landscape),
+        "copies-1-smaller": png(width // 2, halved(landscape)),
+        "copies-2-original": png(height, portrait),
+        "copies-2-smaller": png(height // 2, halved(portrait)),
+        "copies-3-plain": plain,
+        "copies-3-plain-saved-again": plain,
+    }
+    for name, data in files.items():
+        (out / f"{name}.png").write_bytes(data)
+    return len(files)
 
 
 def write_videos(out, count, ffmpeg):
@@ -88,7 +149,8 @@ def main(argv):
     digits = max(5, len(str(count)))
     for n in range(1, count + 1):
         width, height = size(n)
-        (out / f"fixture-{n:0{digits}d}.png").write_bytes(png(width, height, color(n)))
+        (out / f"fixture-{n:0{digits}d}.png").write_bytes(png(width, solid(width, height, color(n))))
+    copies = write_copies(out) if count else 0
 
     wanted = min(50, max(1, count // 100)) if count else 0
     ffmpeg = shutil.which("ffmpeg")
@@ -99,7 +161,7 @@ def main(argv):
     else:
         written, codec = write_videos(out, wanted, ffmpeg)
         videos = f"videos: {written} MP4 ({codec})" if written else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4"
-    print(f"- Fixture media: {count} solid-color PNGs; {videos}")
+    print(f"- Fixture media: {count} solid-color PNGs and {copies} files of 3 pictures saved more than once; {videos}")
     return 0
 
 

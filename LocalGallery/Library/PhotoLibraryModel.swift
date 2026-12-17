@@ -34,6 +34,8 @@ final class PhotoLibraryModel {
     /// Albums and collections the owner pinned to the front of the Albums tab.
     let pins = IdentifierStore(fileName: "pinned-albums.json")
     let settings = LocalStore<GallerySettings>(fileName: "settings.json")
+    /// Groups of copies the owner chose to keep, so later scans leave them out.
+    let keptGroups = LocalStore<KeptGroups>(fileName: "kept-groups.json")
     let undo = UndoCenter()
 
     /// Grid columns, shared by every grid; pinch or the Library menu changes it.
@@ -65,6 +67,7 @@ final class PhotoLibraryModel {
         collections.load()
         pins.load()
         settings.load()
+        keptGroups.load()
     }
 
     func requestAccess() async {
@@ -82,11 +85,15 @@ final class PhotoLibraryModel {
     /// cancels; throws for other failures.
     ///
     /// For a deleted duplicate, `keptCopies` names the copy that stays. It takes over the duplicate's
-    /// place in Gallery's favorites and collections.
-    func delete(_ assets: [PHAsset], keptCopies: [String: String] = [:]) async throws -> Bool {
+    /// place in Gallery's favorites and collections, and `handover` does the same in Photos.
+    func delete(
+        _ assets: [PHAsset], keptCopies: [String: String] = [:], handover: CopyHandover? = nil
+    ) async throws -> Bool {
         guard !assets.isEmpty else { return false }
         do {
+            // One change, so iOS asks once and a "no" undoes the handover as well.
             try await PHPhotoLibrary.shared().performChanges {
+                handover?.request()
                 PHAssetChangeRequest.deleteAssets(assets as NSArray)
             }
             let ids = assets.map(\.localIdentifier)

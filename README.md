@@ -25,10 +25,11 @@ outside Gallery's code.
 ### What Gallery stores
 
 Everything is in Gallery's own container on this iPhone, with complete file protection:
-- **Favorites, hidden items, collections, pinned albums and settings.** These are small lists of
-  identifiers and the names you give your collections. They are part of this iPhone's iCloud and
-  computer backups. iOS only promises that an identifier stays the same on one iPhone: on a new one,
-  favorites and collections may come up short, and hidden items may show again.
+- **Favorites, hidden items, collections, pinned albums, groups of copies you chose to keep, and
+  settings.** These are small lists of identifiers and the names you give your collections. They are
+  part of this iPhone's iCloud and computer backups. iOS only promises that an identifier stays the
+  same on one iPhone: on a new one, favorites and collections may come up short, and hidden items may
+  show again.
 - **Scan data from Clean Duplicates:** fingerprints, sizes and dates of change, so the next scan is
   quicker. No names, places, albums or pictures. It isn't part of backups, and Settings → Clear Scan
   Data deletes it.
@@ -76,10 +77,11 @@ Gallery never downloads iCloud originals.
   at once. Select a whole month from its header.
 - **Share without location:** removes GPS from photos without re-compressing them, and location
   metadata from videos. Notes that a photo editor or a drone added to a photo are removed as a whole
-  if they name a place. If iOS still finds a location in the copy, the item isn't shared. Not covered:
-  places in the private notes of a few cameras or in old, unusual formats, and GPS tracks inside some
-  drone and action camera videos. "Share original" sends the file unchanged. Shared copies get random
-  file names and are deleted after sharing.
+  if they name a place. The place in an Android motion photo's clip and the country code that Samsung
+  phones add go too. If iOS still finds a location in the copy, the item isn't shared. Not covered:
+  places in descriptions, in the private notes of a few cameras or in old, unusual formats, and GPS
+  tracks inside some drone and action camera videos. "Share original" sends the file unchanged. Shared
+  copies get random file names and are deleted after sharing.
 - **Delete** always goes through the iOS confirmation.
 
 **Hidden:** hide items from the viewer or in select mode. They disappear from the Library,
@@ -90,17 +92,21 @@ screen. A cover hides it in the app switcher.
 Hidden is a view filter, not encryption: the items stay in Photos, and other apps with photo
 access can still see them. The Vault, when it ships, is the encrypted option.
 
-**Clean Duplicates** (Albums → Utilities) finds two kinds of copies:
-- **Identical Copies:** photos and videos whose files all match exactly, edits included. One stays, and
-  the others start selected.
-- **Similar Photos:** photos that look alike, such as several tries at one shot. Nothing is selected
-  until you choose.
+**Clean Duplicates** (Albums → Utilities) has two scans:
+- **Duplicates:** photos and videos saved more than once, including smaller copies from messages. The
+  best one stays. Identical copies and smaller still photos start selected, unless they have something it
+  lacks, such as an earlier date, a location or edits.
+- **Similar Photos:** different photos that look alike, such as several tries at one shot. Nothing is
+  selected until you choose.
 
 Compare the copies full screen, pick the one that stays, and confirm once in the iOS dialog. The copy
-that stays takes over the others' places in your Gallery favorites and collections. Hidden items and
-bursts are left out. Nothing is downloaded, so Identical Copies can't check originals that are only in
-iCloud, and says how many that were. `docs/adr/IOS-0001-clean-duplicates.md` explains how it decides
-and what it stores.
+that stays takes over the others' places: your albums and favorites in Photos, and your collections and
+favorites in Gallery. Keep All leaves a group as it is, also in later scans. Deleted items take up space
+until they leave Recently Deleted in Photos.
+
+Hidden items and bursts are left out. Nothing is downloaded. Originals that are only in iCloud are
+compared by the small version on this iPhone, and Gallery says how many items it couldn't check.
+`docs/adr/IOS-0001-clean-duplicates.md` explains how it decides, what it stores and what was measured.
 
 **Collections** group photos and videos inside Gallery without moving them. Photos doesn't see them.
 
