@@ -106,12 +106,12 @@ enum Gallery {
         _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: seconds)
     }
 
-    /// Looks twice a second until something is true. Returns false when the time is up.
-    static func wait(_ timeout: TimeInterval, until isTrue: () -> Bool) -> Bool {
+    /// Looks again and again until something is true. Returns false when the time is up.
+    static func wait(_ timeout: TimeInterval, every pause: TimeInterval = 0.5, until isTrue: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !isTrue() {
             guard Date() < deadline else { return false }
-            settle(0.5)
+            settle(pause)
         }
         return true
     }
@@ -134,6 +134,23 @@ struct SystemQuestion {
 
     func shows(_ label: String, within timeout: TimeInterval = 30) -> Bool {
         Gallery.wait(timeout) { button(label) != nil }
+    }
+
+    /// Says yes, whatever the button for it is called: "Modify" or "Allow" next to "Don't Allow".
+    func agree(within timeout: TimeInterval = 30) -> Bool {
+        guard shows("Don?t Allow", within: timeout) else { return false }
+        for _ in 0..<5 {
+            Gallery.settle(1)
+            for host in [Gallery.springboard, app] {
+                let yes = host.alerts.buttons.matching(NSPredicate(format: "NOT (label LIKE[c] %@)", "Don?t Allow")).firstMatch
+                if yes.exists, yes.isHittable {
+                    yes.tap()
+                    break
+                }
+            }
+            if Gallery.wait(3, until: { button("Don?t Allow") == nil }) { return true }
+        }
+        return false
     }
 
     /// Answers the question when it shows. XCUITest can see it before it has finished appearing, and a tap

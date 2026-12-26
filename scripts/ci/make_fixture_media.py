@@ -3,18 +3,18 @@
 
     python3 scripts/ci/make_fixture_media.py <out-dir> <count>
 
-Writes <count> PNGs built with zlib alone. Each is one solid color, the sizes cycle through common
-photo shapes, and the files carry no metadata chunk at all (no EXIF, text or timestamp), so nothing
-about a person, place or device is in them. Colors and sizes follow the file number, so every run
-writes the same files.
+Writes <count> PNGs built with zlib alone. Each has a few boxes of its own, so that no two look the
+same, as in a real library. The sizes cycle through common photo shapes, and the files carry no
+metadata chunk at all (no EXIF, text or timestamp), so nothing about a person, place or device is in
+them. Boxes and sizes follow the file number, so every run writes the same files.
 
 Unless <count> is 0, it adds a few pictures that were saved more than once, for Clean Duplicates:
 drawn ones with an identical and a smaller copy, and a solid color with an identical one. Their names
 come first, so they are there even when seeding stops early.
 
-Videos need ffmpeg. When it is on PATH, one two-second solid-color MP4 per hundred pictures (at
-least one, at most 50) is written with its metadata stripped; otherwise videos are skipped. The
-last line printed says which, for the CI job summary.
+Videos need ffmpeg. When it is on PATH, one MP4 per hundred pictures (at least one, at most 50) is
+written with its metadata stripped: six seconds of three colors that turn, and a quiet tone. Otherwise
+videos are skipped. The last line printed says which, for the CI job summary.
 """
 import colorsys
 import math
@@ -61,6 +61,28 @@ def png(width, rows):
 
 def solid(width, height, rgb):
     return [bytes(rgb) * width] * height
+
+
+def patterned(n, width, height):
+    """A few boxes in colors of their own. Quick to make, because most rows are the same as the one above."""
+    pick = random.Random(n)
+    boxes = []
+    for _ in range(6):
+        half_width, half_height = pick.uniform(0.1, 0.3) * width, pick.uniform(0.1, 0.3) * height
+        x, y = pick.uniform(0, width), pick.uniform(0, height)
+        left, right = max(0, int(x - half_width)), min(width, int(x + half_width))
+        boxes.append((left, right, int(y - half_height), int(y + half_height), color(pick.randrange(100_000))))
+    made = {}
+    rows = []
+    for y in range(height):
+        shown = tuple(i for i, box in enumerate(boxes) if box[2] <= y < box[3])
+        if shown not in made:
+            row = bytearray(bytes(color(n)) * width)
+            for left, right, _, _, rgb in (boxes[i] for i in shown):
+                row[3 * left:3 * right] = bytes(rgb) * (right - left)
+            made[shown] = bytes(row)
+        rows.append(made[shown])
+    return rows
 
 
 def drawing(seed, width, height):
@@ -122,11 +144,13 @@ def write_videos(out, count, ffmpeg):
         written = 0
         for n in range(1, count + 1):
             width, height = (320, 240) if n % 2 else (240, 320)
-            r, g, b = color(100_000 + n)
-            source = f"color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:d=2:r=30"
+            colors = ":".join("c%d=0x%02x%02x%02x" % (k, *color(100_000 + 3 * n + k)) for k in range(3))
+            picture = f"gradients=s={width}x{height}:r=30:d=6:n=3:{colors}:seed={n}:speed=0.02"
             result = subprocess.run(
-                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", source,
-                 "-c:v", codec, "-pix_fmt", "yuv420p", "-map_metadata", "-1", "-fflags", "+bitexact",
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", picture,
+                 "-f", "lavfi", "-i", f"sine=frequency={200 + 10 * n}:duration=6", "-af", "volume=0.05",
+                 "-c:v", codec, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k",
+                 "-map_metadata", "-1", "-fflags", "+bitexact",
                  "-movflags", "+faststart", str(out / f"fixture-video-{n:03d}.mp4")],
                 capture_output=True,
             )
@@ -149,7 +173,7 @@ def main(argv):
     digits = max(5, len(str(count)))
     for n in range(1, count + 1):
         width, height = size(n)
-        (out / f"fixture-{n:0{digits}d}.png").write_bytes(png(width, solid(width, height, color(n))))
+        (out / f"fixture-{n:0{digits}d}.png").write_bytes(png(width, patterned(n, width, height)))
     copies = write_copies(out) if count else 0
 
     wanted = min(50, max(1, count // 100)) if count else 0
@@ -161,7 +185,7 @@ def main(argv):
     else:
         written, codec = write_videos(out, wanted, ffmpeg)
         videos = f"videos: {written} MP4 ({codec})" if written else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4"
-    print(f"- Fixture media: {count} solid-color PNGs and {copies} files of 3 pictures saved more than once; {videos}")
+    print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once; {videos}")
     return 0
 
 

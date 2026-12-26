@@ -9,7 +9,7 @@ import XCTest
 /// A screen that covers the whole display leaves the tabs and the grid below it in the element tree.
 /// So a step ends when something of the new screen shows, or when something of the old one is gone.
 final class ScreenshotTour: XCTestCase {
-    private var evidence: Evidence!
+    private(set) var evidence: Evidence!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -61,7 +61,7 @@ final class ScreenshotTour: XCTestCase {
     /// Opens the Library for one of the tools. Two of the four looks show light and dark as well as
     /// the default and the largest text, and spare the job half the time.
     @MainActor
-    private func openLibraryForTools(in looks: [String] = ["light-default", "dark-ax5"]) throws -> XCUIApplication {
+    func openLibraryForTools(in looks: [String] = ["light-default", "dark-ax5"]) throws -> XCUIApplication {
         guard evidence.access == .full, looks.contains("\(evidence.appearance)-\(evidence.textSize)") else {
             throw XCTSkip("Runs with full access, in these looks: \(looks.joined(separator: ", ")).")
         }
@@ -150,7 +150,10 @@ final class ScreenshotTour: XCTestCase {
                 try require(tile.firstMatch.exists, "No copy is labelled \(trait), so the scan missed one of the fixtures.")
             }
         }
-        app.buttons["Compare"].firstMatch.tap()
+        // At the largest text size, the first group is below the screen.
+        let compare = app.buttons["Compare"].firstMatch
+        try require(Gallery.reveal(compare, in: app), "No group offers to compare its copies.")
+        compare.tap()
         let close = app.buttons["Close"]
         try require(close.waitForExistence(timeout: 15), "The copies did not open side by side.")
         capture(evidence.name("duplicatescompare"))
@@ -177,7 +180,7 @@ final class ScreenshotTour: XCTestCase {
         try require(Gallery.reveal(showAgain, in: app), "Show Again could not be scrolled into view.")
         capture(evidence.name("duplicateschoice"))
         showAgain.tap()
-        // The fixtures are plain colors, so many of them look alike.
+        // Among so many pictures of a few boxes, some look alike.
         _ = try scan("Similar Photos", app, shot: "similarreview")
     }
 
@@ -192,12 +195,8 @@ final class ScreenshotTour: XCTestCase {
         addTeardownBlock { @MainActor in
             _ = question.answer("Don?t Allow", within: 0)
         }
-        if !TestLibrary.isOpen {
-            TestLibrary.requestAccess()
-            let isAnswered = question.answer("Allow Full Access*")
-            guard isAnswered, Gallery.wait(15, until: { TestLibrary.isOpen }) else {
-                throw notRun("the test got no access to the photo library")
-            }
+        guard openTestLibrary(question) else {
+            throw notRun("the test got no access to the photo library")
         }
 
         // The smallest copy has a heart and is in an album. The one that stays has neither yet.
@@ -262,6 +261,14 @@ final class ScreenshotTour: XCTestCase {
         note("deleting copies: a no changed nothing, a yes deleted both, and iOS asked once each time")
     }
 
+    /// Gives the test itself access to the photo library. False when iOS's question can't be answered.
+    @MainActor
+    func openTestLibrary(_ question: SystemQuestion) -> Bool {
+        if TestLibrary.isOpen { return true }
+        TestLibrary.requestAccess()
+        return question.answer("Allow Full Access*") && Gallery.wait(15) { TestLibrary.isOpen }
+    }
+
     /// How many groups the review says there are.
     @MainActor
     private func groupCount(_ app: XCUIApplication) throws -> Int {
@@ -285,7 +292,17 @@ final class ScreenshotTour: XCTestCase {
         let button = Gallery.button(app, containing: choice)
         try require(Gallery.reveal(button, in: app), "The scan for \(choice) is missing.")
         button.tap()
-        if app.buttons["Scan options"].waitForExistence(timeout: 240) {
+        // Asks seldom, because an answer costs a busy app time. How long the answers take shows whether it can
+        // still be used while it scans.
+        var slowest = 0.0
+        let options = app.buttons["Scan options"]
+        let isDone = Gallery.wait(240, every: 4) {
+            let start = Date()
+            defer { slowest = max(slowest, Date().timeIntervalSince(start)) }
+            return options.exists
+        }
+        note("clean duplicates: while it scanned, the app took at most \(slowest.formatted(.number.precision(.fractionLength(1)))) s to describe its screen")
+        if isDone {
             capture(evidence.name(shot))
             return true
         }
@@ -299,7 +316,7 @@ final class ScreenshotTour: XCTestCase {
 
     /// Opens a card or a row of the Albums tab. The screen it opens has the same title.
     @MainActor
-    private func openFromAlbums(_ title: String, _ app: XCUIApplication) throws {
+    func openFromAlbums(_ title: String, _ app: XCUIApplication) throws {
         Gallery.tab(app, "Albums").tap()
         try require(Gallery.button(app, containing: "Favorites, ").waitForExistence(timeout: 30), "Albums did not load.")
         let entry = Gallery.button(app, containing: "\(title), ")
@@ -314,6 +331,13 @@ final class ScreenshotTour: XCTestCase {
         let close = app.buttons["Close"]
         try require(close.waitForExistence(timeout: 15), "The viewer did not open.")
         capture(evidence.name("viewer"))
+        app.buttons["Details"].tap()
+        let details = app.navigationBars["Details"]
+        try require(details.waitForExistence(timeout: 15), "The details did not open.")
+        Gallery.settle()
+        capture(evidence.name("details"))
+        details.buttons["Done"].tap()
+        try require(details.waitForNonExistence(timeout: 15), "The details did not close.")
         let edit = app.buttons["Edit"]
         if edit.waitForExistence(timeout: 2) {
             edit.tap()

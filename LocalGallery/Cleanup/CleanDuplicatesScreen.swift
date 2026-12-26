@@ -183,7 +183,6 @@ struct CleanDuplicatesScreen: View {
                     Text("iOS isn't done yet. If you already confirmed, keep Gallery open, because many items can take a while. If iOS never asked, close Gallery in the app switcher and open it again. iOS can't delete some RAW photos for other apps. Photos can.")
                         .font(.footnote)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        // The list has to stay visible at the largest text sizes.
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
                 Button(role: .destructive) {
@@ -197,6 +196,8 @@ struct CleanDuplicatesScreen: View {
                 .tint(.red)
                 .disabled(cleaner.isDeleting)
             }
+            // The list has to stay visible at the largest text sizes.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.bar)

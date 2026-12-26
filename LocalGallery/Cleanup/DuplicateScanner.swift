@@ -382,7 +382,11 @@ private final class Scan {
         return details
     }
 
-    /// Reads items, four at a time, and returns the ones that couldn't be read.
+    /// How many items are read at a time. Much of PhotoKit only answers while a thread waits for it, and the
+    /// whole app shares one thread per core for such work, so this always leaves at least one free.
+    private static let readers = max(1, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
+
+    /// Reads items, a few at a time, and returns the ones that couldn't be read.
     ///
     /// `recall` takes what earlier scans know and says whether that was enough. `remember` takes what
     /// was read and returns what to add to the cache. Items iOS won't let Gallery delete are skipped:
@@ -420,7 +424,7 @@ private final class Scan {
                     done += 1
                 }
             }
-            for _ in 0..<4 {
+            for _ in 0..<Self.readers {
                 startNext(&group)
             }
             while let (position, output) = await group.next() {
