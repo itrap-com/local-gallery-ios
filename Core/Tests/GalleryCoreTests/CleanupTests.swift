@@ -568,6 +568,17 @@ final class CleanupTests: XCTestCase {
         XCTAssertEqual(one.keptCopies, ["x": "y"])
     }
 
+    /// A copy the owner skipped stays, so it keeps its albums, heart, favorites and collections, and the copy
+    /// that stays takes none of them over. The Android app once handed them over anyway.
+    func testASkippedCopyHandsNothingOver() {
+        var review = CleanupReview(groups: twoGroups(), kind: .duplicates)
+        review.toggle("c", in: "a")
+        let plan = review.plan(stamps: stamps("a", "b", "c", "x", "y"))
+        XCTAssertEqual(plan.deletions, ["b", "y"])
+        XCTAssertEqual(plan.keptCopies, ["b": "a", "y": "x"])
+        XCTAssertEqual(plan.joining(["c"]), [], "an album that holds only the skipped copy gets nothing")
+    }
+
     func testNothingIsDeletedWhenTheKeptCopyIsGone() {
         let review = CleanupReview(groups: threeCopies(), kind: .duplicates)
         let plan = review.plan(stamps: stamps("b", "c"))
