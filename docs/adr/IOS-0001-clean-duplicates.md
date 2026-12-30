@@ -367,3 +367,36 @@ iPhone, HDR and slow-motion videos. The test library gains a copy of its first v
 and a smaller one, so the simulator run reads frames; its fixture videos are smooth gradients, so the run
 shows that reading works, not that copies are found.
 
+
+### Similar Photos: the sharpest try, and why a photo is in a group
+
+Similar Photos suggested keeping a favorite first, then the photo with the most pixels, then by motion,
+albums, place and date. Of several tries at one shot, it could suggest a blurred one.
+
+Now the photos in groups are measured for sharpness: the share of fine edges in all edges of a grey
+version 512 pixels long (the Laplacian against the gradient). Light, contrast and compression hardly
+change it. A photo counts as clearly sharper at 15 % more. The clearly sharpest is marked "Sharpest" and
+those clearly less sharp "Less sharp". When the sharpest ties with the suggested photo on being a favorite
+and on pixels, and looks like every other photo of the group, it is suggested instead. A group with a
+photo that couldn't be measured, such as one only in iCloud, is left as it was. Measurements are cached.
+
+Measured on 157 Copydays photos, each with versions as the phone would see them:
+
+| version | the photo clearly sharper | the version clearly sharper |
+|---|---|---|
+| slightly blurred (radius 1/1500 of the photo) | 141 | 0 |
+| blurred (1/750) | 156 | 0 |
+| shaken | 155 | 0 |
+| darker, harder or flatter | 0 | up to 2 |
+| JPEG quality 30 | 2 | 0 |
+
+Not measured: real tries at one shot, which differ in more than sharpness. A subject that moved can make
+one try look sharper or less sharp without being so. Nothing in Similar Photos is selected, so the
+suggestion only decides which photo the others are compared with.
+
+The review also names photos that joined as edited versions: "Edited version" (cropped or in other
+colors), "Mirrored" or "Turned".
+
+The CI evidence run builds Debug, where finding edited versions among its 10,000 box pictures took longer
+than the four minutes its Similar Photos scan was given (510 closer looks). On a desktop the same work takes
+0.3 s optimized and 27 s unoptimized on four cores. The scan is now given eight minutes there.
