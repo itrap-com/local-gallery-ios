@@ -256,7 +256,7 @@ computed differently.
 - **Suggesting the sharpest of several tries.** A slight blur changes the measured sharpness by a factor of
   1.36. In one of twenty pairs, two good photos of the same view differ by more than 2.
 
-## Amendment of 2026-12-30: small copies
+## Amendment of 2026-12-30: small copies, and edited photos in Similar Photos
 
 Measured again with the same public collections (Copydays from its Facebook mirror, MIRFLICKR-25000 from
 LIACS) and 30 kinds of copies and edits made of every Copydays photo. The iOS steps were imitated as
@@ -277,3 +277,55 @@ shot of a scene has as many pixels as the first, so it is still compared in 128 
 
 Comparing every copy in larger cells would have found more sharpened copies too (96 % instead of 86 %),
 but it called 10 % of next shots moved by 0.2 % copies. Sharpened copies of the same size stay unfound.
+
+### Similar Photos: edited versions
+
+Edits that the 90 % rule missed are now found: a crop, the square middle that social apps keep, a mirrored
+selfie, a photo turned in another app, and strong color filters such as sepia. It takes two steps:
+
+1. **Every look is compared in more ways.** Each look keeps views of its middle as if cropped (90, 80 and
+   70 % of it, and its largest square), and is compared mirrored and turned a quarter both ways. Grids
+   that agree by 65 % make a possible edit. Color is not compared, because a filter changes it. Pairs that
+   are similar by the earlier rule anyway are left out.
+2. **A closer look decides.** The two closer looks are lined up: the smaller picture is searched for in the
+   larger one, at every share of 60 to 100 % of its height and many places, first coarsely and then finer.
+   They are an edit when, lined up, their brightness correlates by 0.95 or more and their fine detail (each
+   less a blurred copy of itself) by 0.8 or more. Correlation ignores changes of light, contrast and color.
+   The detail rule is what keeps the moon apart from the sun, and a horizon from another horizon.
+
+Edits are never selected, like every similar photo, and an edit joins the group of the photo it was made
+from whenever it was taken. In the review it is simply another similar photo.
+
+**Is the edit found?** (157 Copydays photos each)
+
+| edit | before | now |
+|---|---|---|
+| cropped to 95 % / 85 % | 14.6 % / 0 % | 98.7 % / 98.7 % |
+| square middle | 0 % | 97.5 % |
+| mirrored / turned a quarter | 0 % / 0 % | 98.7 % / 98.7 % |
+| sepia / black and white | 21.0 % / 97.5 % | 98.1 % / 100 % |
+| warmer, cooler, brighter, darker, more contrast, faded | 99.4 to 100 % | 99.4 to 100 % |
+| next shot moved by 3 % (taken at another time) | 1.3 % | 51.0 % |
+
+**Is anything else found?**
+
+- None of the 174 groups in the Copydays library mixes two different photos.
+- Among the 25,000 MIRFLICKR photos, 1,838 pairs need a closer look, and two of them are confirmed. Both
+  are one photo edited: a hill village toned and cropped, and fireworks given a white border. A
+  prototype that left out the detail rule confirmed 65 pairs there, mostly horizons and the moon next to
+  the sun.
+- Copydays' own strong attacks (print and scan, paint, heavy crops) are still not found, 1.7 %.
+
+**Speed**, on a desktop computer: comparing 25,000 looks in all these ways takes 14 seconds of
+processor time, spread over all cores, about 45 nanoseconds a pair. The 1,838 closer looks of the
+MIRFLICKR library took 10 seconds on one core, and run on all cores in the app. The scan reads closer looks
+only of photos in possible edits, some hundreds of pairs at a time.
+
+### Consequences
+
+- The look is stored with its views, so `ScanCache.formatVersion` is 2. The first scan after the update
+  reads every item again.
+- Similar Photos now reads closer looks as Duplicates does, of a few photos in a hundred in the
+  measurements. Photos that are only in iCloud are compared by the version on the phone.
+- Not measured: anything on an iPhone, and how a real library divides between possible and confirmed
+  edits. Videos are still only compared by their first frame in Duplicates, and left out of Similar Photos.

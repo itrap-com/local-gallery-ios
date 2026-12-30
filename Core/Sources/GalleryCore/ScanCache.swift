@@ -52,7 +52,8 @@ public struct ScanCache: Equatable, Sendable {
     }
 
     /// Raise this whenever a hash is computed differently, so old values are never compared with new.
-    public static let formatVersion = 1
+    /// 2: looks hold views of their middle, for finding edited copies.
+    public static let formatVersion = 2
 
     public func encoded() throws -> Data {
         try JSONEncoder().encode(Stored(version: Self.formatVersion, entries: entries))

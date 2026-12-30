@@ -308,17 +308,54 @@ private final class Scan {
 
     // MARK: Similar photos
 
+    /// Finds photos that look alike, and photos that are one photo edited: recolored, cropped, mirrored or
+    /// turned. Looks suggest the edits, and a closer look of just those photos decides.
     func findSimilar() async -> DuplicateScanner.Findings {
         let photos = items.indices.filter { !items[$0].shape.isVideo }
         let unseen = await readLooks(of: photos)
         await report(.grouping)
-        let groups = CopyGrouping.similar(
-            photos.compactMap { position in looks[position].map { (item: items[position].copy, look: $0) } },
-            isCancelled: { Task.isCancelled }
-        )
+        let listed = photos.compactMap { position in looks[position].map { (position, $0) } }
+        let candidates = listed.map { (item: items[$0.0].copy, look: $0.1) }
+        let possible = CopyGrouping.possibleEdits(candidates, isCancelled: { Task.isCancelled }) ?? []
+        let edits = await confirm(possible, positions: listed.map(\.0), aspects: listed.map(\.1.aspect))
+        let groups = CopyGrouping.similar(candidates, edits: edits, isCancelled: { Task.isCancelled })
         return DuplicateScanner.Findings(
             groups: groups ?? [], checkedCount: photos.count, unreadableCount: unseen.count
         )
+    }
+
+    /// Takes closer looks of the photos in possible edits and keeps the edits they confirm. `positions` and
+    /// `aspects` belong to the places the edits name. A closer look takes 17 KB, so they are read for some hundreds of
+    /// edits at a time and let go once no later edit needs them.
+    private func confirm(_ possible: [PossibleEdit], positions: [Int], aspects: [Double]) async -> [PossibleEdit] {
+        let total = Set(possible.flatMap { [$0.first, $0.second] }).count
+        guard total > 0 else { return [] }
+        var lastUse: [Int: Int] = [:]
+        for (index, edit) in possible.enumerated() {
+            lastUse[edit.first] = index
+            lastUse[edit.second] = index
+        }
+        var details: [Int: PictureDetail] = [:]
+        var tried = Set<Int>()
+        var confirmed: [PossibleEdit] = []
+        var start = 0
+        while start < possible.count, !Task.isCancelled {
+            let batch = Array(possible[start..<min(start + 300, possible.count)])
+            let needed = Set(batch.flatMap { [$0.first, $0.second] }).subtracting(tried).sorted()
+            let done = tried.count
+            let read = await readDetails(of: needed.map { positions[$0] }) { finished, _ in
+                .confirming(count: total, share: Double(done + finished) / Double(total))
+            }
+            tried.formUnion(needed)
+            for place in needed {
+                details[place] = read[positions[place]]
+            }
+            let batchAspects = Dictionary(uniqueKeysWithValues: Set(batch.flatMap { [$0.first, $0.second] }).map { ($0, aspects[$0]) })
+            confirmed += CopyGrouping.confirmedEdits(batch, details: details, aspects: batchAspects, isCancelled: { Task.isCancelled }) ?? []
+            start += batch.count
+            details = details.filter { (lastUse[$0.key] ?? -1) >= start }
+        }
+        return confirmed
     }
 
     // MARK: Reading

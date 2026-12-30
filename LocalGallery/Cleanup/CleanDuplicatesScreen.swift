@@ -238,7 +238,7 @@ private struct ScanChooser: View {
                     .similar,
                     symbol: "square.on.square",
                     title: "Similar Photos",
-                    text: "Different photos that look alike, such as several tries at one shot. Nothing is selected until you choose."
+                    text: "Different photos that look alike, such as several tries at one shot, and edited versions: cropped, mirrored, turned or in other colors. Nothing is selected until you choose."
                 )
                 Text("The first scan looks at every item, so it can take a few minutes. It runs on this iPhone, and nothing is downloaded from iCloud. Hidden items and bursts are left out.")
                     .font(.footnote)
