@@ -70,6 +70,26 @@ enum PictureSampler {
         return PictureDetail(rgba: pixels(of: image, width: width, height: height), width: width, height: height)
     }
 
+    /// How sharp a photo is, from a grey version `Sharpness.side` pixels long. Returns nil when this iPhone only
+    /// has a smaller version, as of a photo only in iCloud: an enlarged one would look blurred.
+    static func sharpness(of asset: PHAsset) -> Double? {
+        autoreleasepool {
+            guard let image = preview(of: asset, side: CGFloat(2 * Sharpness.side)) else { return nil }
+            let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+            guard max(size.width, size.height) >= CGFloat(Sharpness.side) else { return nil }
+            let share = CGFloat(Sharpness.side) / max(size.width, size.height)
+            let width = max(1, Int((size.width * share).rounded()))
+            let height = max(1, Int((size.height * share).rounded()))
+            let rgba = pixels(of: image, width: width, height: height)
+            var gray = [UInt8](repeating: 0, count: width * height)
+            for index in gray.indices {
+                let red = Int(rgba[4 * index]), green = Int(rgba[4 * index + 1]), blue = Int(rgba[4 * index + 2])
+                gray[index] = UInt8((299 * red + 587 * green + 114 * blue + 500) / 1000)
+            }
+            return Sharpness.measure(gray: gray, width: width, height: height)
+        }
+    }
+
     /// Closer looks of a video at the given times, in seconds. Returns nil when the video is only in iCloud,
     /// because nothing is downloaded, or when a frame can't be read.
     static func frameDetails(of asset: PHAsset, at times: [Double]) async -> [PictureDetail]? {

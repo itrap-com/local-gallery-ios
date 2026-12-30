@@ -181,7 +181,8 @@ final class ScreenshotTour: XCTestCase {
         capture(evidence.name("duplicateschoice"))
         showAgain.tap()
         // Among so many pictures of a few boxes, some look alike.
-        _ = try scan("Similar Photos", app, shot: "similarreview")
+        // Edited versions take closer looks of many of these boxes, and a Debug build on a CI runner is slow.
+        _ = try scan("Similar Photos", app, shot: "similarreview", seconds: 480)
     }
 
     /// Deletes the copies of one picture for real, and looks at the photo library itself afterwards. iOS
@@ -288,7 +289,7 @@ final class ScreenshotTour: XCTestCase {
     /// Starts a scan and captures its review. Returns false when the scan takes too long. That is no
     /// failure: cancelling keeps what was read, so the next look gets further.
     @MainActor
-    private func scan(_ choice: String, _ app: XCUIApplication, shot: String) throws -> Bool {
+    private func scan(_ choice: String, _ app: XCUIApplication, shot: String, seconds: Double = 240) throws -> Bool {
         let button = Gallery.button(app, containing: choice)
         try require(Gallery.reveal(button, in: app), "The scan for \(choice) is missing.")
         button.tap()
@@ -296,7 +297,7 @@ final class ScreenshotTour: XCTestCase {
         // still be used while it scans.
         var slowest = 0.0
         let options = app.buttons["Scan options"]
-        let isDone = Gallery.wait(240, every: 4) {
+        let isDone = Gallery.wait(seconds, every: 4) {
             let start = Date()
             defer { slowest = max(slowest, Date().timeIntervalSince(start)) }
             return options.exists
@@ -310,7 +311,7 @@ final class ScreenshotTour: XCTestCase {
         let cancel = app.buttons["Cancel"]
         try require(cancel.exists, "The scan ended without finding anything.")
         cancel.tap()
-        note("clean duplicates: a scan took longer than four minutes, so its results were not captured")
+        note("clean duplicates: a scan took longer than \(Int(seconds / 60)) minutes, so its results were not captured")
         return false
     }
 

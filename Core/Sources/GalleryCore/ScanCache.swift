@@ -14,6 +14,8 @@ public struct ScanCache: Equatable, Sendable {
         public var content: String?
         public var byteCount: Int64?
         public var look: PictureLook?
+        /// How sharp a photo is, from `Sharpness`. Older caches don't have it.
+        public var sharpness: Double?
 
         init(stamp: Double) {
             self.stamp = stamp

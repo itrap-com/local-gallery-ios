@@ -329,13 +329,28 @@ private final class Scan {
         let candidates = listed.map { (item: items[$0.0].copy, look: $0.1) }
         let possible = CopyGrouping.possibleEdits(candidates, isCancelled: { Task.isCancelled }) ?? []
         let edits = await confirm(possible, positions: listed.map(\.0), aspects: listed.map(\.1.aspect))
-        let photoGroups = CopyGrouping.similar(candidates, edits: edits, isCancelled: { Task.isCancelled }) ?? []
+        let grouped = CopyGrouping.similar(candidates, edits: edits, isCancelled: { Task.isCancelled }) ?? []
+        let photoGroups = await withSharpest(grouped)
         let (videoGroups, unframed) = await similarVideos()
         return DuplicateScanner.Findings(
             groups: CopyGrouping.sorted(photoGroups + videoGroups),
             checkedCount: items.count,
             unreadableCount: unseen.count + unframed
         )
+    }
+
+    /// Suggests keeping the clearly sharpest of several tries, and marks the sharpest and those clearly less
+    /// sharp. Only the photos in groups are measured.
+    private func withSharpest(_ groups: [CopyGroup]) async -> [CopyGroup] {
+        guard !groups.isEmpty, !Task.isCancelled else { return groups }
+        let positions = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].copy.id, $0) })
+        let members = groups.flatMap { $0.copies.compactMap { positions[$0.id] } }
+        let sharpness = await readSharpness(of: members)
+        let byID = Dictionary(uniqueKeysWithValues: sharpness.map { (items[$0.key].copy.id, $0.value) })
+        let looksByID = Dictionary(uniqueKeysWithValues: members.compactMap { position in
+            looks[position].map { (items[position].copy.id, $0) }
+        })
+        return CopyGrouping.preferringSharpest(groups, sharpness: byID, looks: looksByID)
     }
 
     /// Groups of videos that start alike and are alike in the middle too, and how many videos that
@@ -474,6 +489,23 @@ private final class Scan {
             return nil
         }
         return frames
+    }
+
+    private func readSharpness(of positions: [Int]) async -> [Int: Double] {
+        var found: [Int: Double] = [:]
+        _ = await read(positions, progress: { done, total in
+            .confirming(count: total, share: Double(done) / Double(max(total, 1)))
+        }) { entry, position in
+            found[position] = entry.sharpness
+            return entry.sharpness != nil
+        } work: { asset in
+            guard let sharpness = PictureSampler.sharpness(of: asset) else { throw CocoaError(.fileReadUnknown) }
+            return sharpness
+        } remember: { sharpness, position in
+            found[position] = sharpness
+            return { $0.sharpness = sharpness }
+        }
+        return found
     }
 
     /// Looks of the frame in the middle of each video.

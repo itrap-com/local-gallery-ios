@@ -147,6 +147,12 @@ public struct CopyGroup: Equatable, Sendable, Identifiable {
     /// Every copy, in the order they deserve to stay.
     public internal(set) var copies: [CopyCandidate]
     public internal(set) var keptID: String
+    /// Similar photos that joined the group as an edited version of another, and how they were turned.
+    public internal(set) var edits: [String: Orientation] = [:]
+    /// The clearly sharpest of the photos that could stay, when that is known.
+    public internal(set) var sharpestID: String?
+    /// Photos clearly less sharp than the sharpest.
+    public internal(set) var lessSharpIDs: Set<String> = []
 
     /// Returns nil for fewer than two copies: there is nothing to review.
     init?(_ members: [CopyCandidate], kind: CleanupKind) {
@@ -328,10 +334,10 @@ public enum CopyGrouping {
         for (rank, position) in order.enumerated() {
             rankOf[position] = rank
         }
-        var edited: [Int: [Int]] = [:]
+        var edited: [Int: [(other: Int, orientation: Orientation)]] = [:]
         for edit in edits {
-            edited[rankOf[edit.first], default: []].append(rankOf[edit.second])
-            edited[rankOf[edit.second], default: []].append(rankOf[edit.first])
+            edited[rankOf[edit.first], default: []].append((rankOf[edit.second], edit.orientation))
+            edited[rankOf[edit.second], default: []].append((rankOf[edit.first], edit.orientation.undone))
         }
         let looks = ranked.map(\.look)
         let rankedMiddles = middles.map { middles in order.map { middles[$0] } }
@@ -345,6 +351,7 @@ public enum CopyGrouping {
             let matcher = LookMatcher(looks[leader])
             let middleMatcher = rankedMiddles.map { LookMatcher($0[leader]) }
             var members = [ranked[leader].item]
+            var joinedAsEdits: [String: Orientation] = [:]
             func add(_ other: Int, isNearInTime: Bool) {
                 guard !isTaken[other], matcher.isSimilar(looks[other], isNearInTime: isNearInTime) else { return }
                 if let middleMatcher, let rankedMiddles,
@@ -354,9 +361,10 @@ public enum CopyGrouping {
                 isTaken[other] = true
                 members.append(ranked[other].item)
             }
-            for other in edited[leader] ?? [] where !isTaken[other] {
+            for (other, orientation) in edited[leader] ?? [] where !isTaken[other] {
                 isTaken[other] = true
                 members.append(ranked[other].item)
+                joinedAsEdits[ranked[other].item.id] = orientation
             }
             for other in times.near(ranked[leader].item.date, within: PictureLook.nearInTime) {
                 add(other, isNearInTime: true)
@@ -364,7 +372,8 @@ public enum CopyGrouping {
             for other in colors.near(looks[leader], within: PictureLook.maxColorDistance) {
                 add(other, isNearInTime: false)
             }
-            if let group = CopyGroup(members, kind: .similar) {
+            if var group = CopyGroup(members, kind: .similar) {
+                group.edits = joinedAsEdits
                 groups.append(group)
             }
         }

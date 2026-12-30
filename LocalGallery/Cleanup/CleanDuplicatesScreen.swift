@@ -468,6 +468,9 @@ private struct CopyTile: View {
         let relation = cleaner.kind == .duplicates && copy.id != kept.id ? copy.relation(to: kept) : nil
         return [
             relation?.title,
+            group.edits[copy.id]?.title,
+            group.sharpestID == copy.id ? "Sharpest" : nil,
+            group.lessSharpIDs.contains(copy.id) ? "Less sharp" : nil,
             relation != nil && copy.isOlder(than: kept) ? "Older" : nil,
             copy.worth.contains(.location) && !kept.worth.contains(.location) ? "Has location" : nil,
             copy.worth.contains(.motion) ? (asset.mediaSubtypes.contains(.photoLive) ? "Live" : "Animated") : nil,
@@ -476,6 +479,17 @@ private struct CopyTile: View {
             asset.hasAdjustments ? "Edited" : nil,
             cleaner.review.spared.contains(copy.id) ? "Kept before" : nil,
         ]
+    }
+}
+
+extension Orientation {
+    /// How a similar photo was made from another: cropped or in other colors, mirrored, or turned.
+    fileprivate var title: String {
+        switch self {
+        case .same: "Edited version"
+        case .mirrored: "Mirrored"
+        case .turnedLeft, .turnedRight: "Turned"
+        }
     }
 }
 

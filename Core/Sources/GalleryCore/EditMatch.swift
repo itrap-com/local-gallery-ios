@@ -3,6 +3,16 @@ import Foundation
 
 /// How one picture was turned to make another, as far as a look can tell.
 public enum Orientation: Sendable, Equatable {
+    /// The turn that brings the second back to the first.
+    var undone: Orientation {
+        switch self {
+        case .same: .same
+        case .mirrored: .mirrored
+        case .turnedLeft: .turnedRight
+        case .turnedRight: .turnedLeft
+        }
+    }
+
     case same
     /// Flipped left to right, as a selfie often is.
     case mirrored
