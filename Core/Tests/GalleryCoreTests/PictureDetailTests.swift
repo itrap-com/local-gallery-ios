@@ -101,6 +101,34 @@ final class PictureDetailTests: XCTestCase {
         XCTAssertFalse(original.showsSamePicture(as: try scene { _, _ in -20 }), "exposed differently")
     }
 
+    /// A small copy's edges come out a little off, here in every other cell. In cells twice as large that
+    /// evens out, but another shot or another exposure still differs.
+    func testASmallCopyIsComparedInLargerCells() throws {
+        let original = try scene()
+        // The scene keeps about two thirds of a change in its brightness, so 24 becomes 16.
+        let blurred = try scene { x, y in (x / 2 + y / 2) % 2 == 0 ? 24 : -24 }
+        XCTAssertFalse(original.showsSamePicture(as: blurred))
+        XCTAssertTrue(original.showsSamePicture(as: blurred, coarsely: true))
+        XCTAssertTrue(blurred.showsSamePicture(as: original, coarsely: true))
+        XCTAssertFalse(original.showsSamePicture(as: try scene(left: 4), coarsely: true), "moved by 1.5 %")
+        XCTAssertFalse(original.showsSamePicture(as: try scene { _, _ in -20 }, coarsely: true), "exposed differently")
+    }
+
+    func testLargerCellsHoldTheRoundedAverage() {
+        var cells = [UInt8](repeating: 0, count: 128 * 128)
+        cells[0] = 1
+        cells[1] = 2
+        cells[128] = 3
+        cells[129] = 4
+        cells[127] = 200
+        cells[128 * 127 + 127] = 255
+        let halved = PictureDetail.halved(cells)
+        XCTAssertEqual(halved.count, 64 * 64)
+        XCTAssertEqual(halved[0], 3, "10 / 4 rounds to 3")
+        XCTAssertEqual(halved[63], 50)
+        XCTAssertEqual(halved.last, 64)
+    }
+
     /// Such as the other digit of a clock: three by five cells out of 128 by 128.
     func testOneSmallChangeIsEnough() throws {
         let original = try scene()

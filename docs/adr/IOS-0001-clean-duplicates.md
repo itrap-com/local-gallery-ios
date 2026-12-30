@@ -255,3 +255,25 @@ computed differently.
   which file is better, and a second shot from a tripod looks the same too.
 - **Suggesting the sharpest of several tries.** A slight blur changes the measured sharpness by a factor of
   1.36. In one of twenty pairs, two good photos of the same view differ by more than 2.
+
+## Amendment of 2026-12-30: small copies
+
+Measured again with the same public collections (Copydays from its Facebook mirror, MIRFLICKR-25000 from
+LIACS) and 30 kinds of copies and edits made of every Copydays photo. The iOS steps were imitated as
+before; the brightness squeeze of `PictureDetail` was copied and agrees with the Swift code to one
+level of 255.
+
+### Duplicates: copies under 0.3 megapixels are compared in larger cells
+
+A copy with fewer than 300,000 pixels can't fill the closer look's drawing sharply, and iOS blurs its
+edges in a way of its own. Such copies are compared in 64 x 64 cells, with the same limit of 12. Another
+shot of a scene has as many pixels as the first, so it is still compared in 128 x 128 cells.
+
+| | before | now |
+|---|---|---|
+| 320-pixel copy recognized | 85.4 % | 98.7 % (the rest are the two plain photos) |
+| next shot, moved by 0.2 to 6 %, or turned by 0.5 degrees | 0 % | 0 % |
+| different Copydays photos taken for the same | 0 of 12,246 pairs | 0 |
+
+Comparing every copy in larger cells would have found more sharpened copies too (96 % instead of 86 %),
+but it called 10 % of next shots moved by 0.2 % copies. Sharpened copies of the same size stay unfound.

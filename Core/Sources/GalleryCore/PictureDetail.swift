@@ -121,10 +121,32 @@ public struct PictureDetail: Sendable {
 
     /// Whether both show the very same picture, so that only size, compression or the file differ.
     /// False when either is too plain to tell.
-    public func showsSamePicture(as other: PictureDetail) -> Bool {
-        isTelling && other.isTelling
-            && Self.isClose(brightness, other.brightness, limit: Self.maxCellDifference)
-            && Self.isClose(colors, other.colors, limit: Self.maxColorDifference)
+    ///
+    /// `coarsely` compares the brightness in cells twice as large, 64 x 64. That suits a copy too small to
+    /// fill the drawing sharply: iOS blurs its edges in a way of its own, and in the measurements one copy
+    /// in seven of a 320-pixel version was missed at the full size. Another shot of the same scene is as
+    /// large as the first, so it is always compared at the full size.
+    public func showsSamePicture(as other: PictureDetail, coarsely: Bool = false) -> Bool {
+        guard isTelling, other.isTelling, Self.isClose(colors, other.colors, limit: Self.maxColorDifference) else {
+            return false
+        }
+        guard coarsely else { return Self.isClose(brightness, other.brightness, limit: Self.maxCellDifference) }
+        return Self.isClose(Self.halved(brightness), Self.halved(other.brightness), limit: Self.maxCellDifference)
+    }
+
+    /// The brightness in cells twice as wide and twice as high, rounded.
+    static func halved(_ cells: [UInt8]) -> [UInt8] {
+        let side = gridSize / 2
+        var halved = [UInt8](repeating: 0, count: side * side)
+        for row in 0..<side {
+            for column in 0..<side {
+                let first = 2 * row * gridSize + 2 * column
+                let sum = Int(cells[first]) + Int(cells[first + 1]) + Int(cells[first + gridSize])
+                    + Int(cells[first + gridSize + 1])
+                halved[row * side + column] = UInt8((sum + 2) / 4)
+            }
+        }
+        return halved
     }
 
     /// Compares 64 values at a time and stops at the first that are too far apart. Between two shots of one
