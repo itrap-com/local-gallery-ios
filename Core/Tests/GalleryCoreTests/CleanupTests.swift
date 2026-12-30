@@ -122,6 +122,18 @@ final class CleanupTests: XCTestCase {
         XCTAssertEqual(groups.map { $0.copies.map(\.id) }, [["full", "small"]])
     }
 
+    /// A copy with fewer than 300,000 pixels can't fill the closer look sharply, so it is compared in larger
+    /// cells. One with as many pixels as a 640 x 480 photo is compared at the full size.
+    func testASmallCopyIsComparedInLargerCells() throws {
+        func isCopy(pixels: Int) throws -> Bool {
+            LikelyCopy(item: item("full", pixels: 12_000_000), detail: try picture())
+                .isCopy(of: LikelyCopy(item: item("small", pixels: pixels), detail: try checkered()))
+        }
+        XCTAssertTrue(try isCopy(pixels: 299_999))
+        XCTAssertFalse(try isCopy(pixels: 300_000))
+        XCTAssertFalse(try isCopy(pixels: 0), "nobody knows how many pixels it has")
+    }
+
     /// B is within the limit of both others, but they are too far from each other. Whichever the owner
     /// keeps, every other member of its group has to be a copy of it.
     func testEveryMemberIsACopyOfEveryOther() throws {
@@ -738,6 +750,16 @@ final class CleanupTests: XCTestCase {
         let side = PictureDetail.sampleSide
         return try XCTUnwrap(PictureDetail(drawing: (0..<(side * side)).flatMap { pixel -> [UInt8] in
             pixel % side < side / 2 ? [20, 20, 20, 255] : Array(repeating: 220 - change, count: 3) + [255]
+        }))
+    }
+
+    /// `picture()` with every other cell of the closer look 16 lighter or darker, as a small copy's edges come out.
+    private func checkered() throws -> PictureDetail {
+        let side = PictureDetail.sampleSide
+        return try XCTUnwrap(PictureDetail(drawing: (0..<(side * side)).flatMap { pixel -> [UInt8] in
+            let (x, y) = (pixel % side, pixel / side)
+            let light = (x < side / 2 ? 20 : 220) + ((x / 2 + y / 2) % 2 == 0 ? 16 : -16)
+            return Array(repeating: UInt8(light), count: 3) + [255]
         }))
     }
 

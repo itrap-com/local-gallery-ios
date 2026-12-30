@@ -191,6 +191,9 @@ public struct LikelyCopy: Sendable {
 
     /// Re-saving can change a video's length by a few frames.
     private static let maxDurationDifference = 0.25
+    /// Below this many pixels a copy can't fill the closer look's drawing sharply, so it is compared in
+    /// larger cells. A 640 x 480 copy has 307,200 and is still compared at the full size.
+    static let maxBlurredPixels = 300_000
 
     /// Whether both are the same photo or video: the same files, or the same picture in another file.
     ///
@@ -201,7 +204,11 @@ public struct LikelyCopy: Sendable {
         guard item.isVideo == other.item.isVideo else { return false }
         let relation = item.relation(to: other.item)
         if relation == .identical { return true }
-        guard let detail, let theirs = other.detail, detail.showsSamePicture(as: theirs) else { return false }
+        let fewest = min(item.pixelCount, other.item.pixelCount)
+        let isBlurred = fewest > 0 && fewest < Self.maxBlurredPixels
+        guard let detail, let theirs = other.detail, detail.showsSamePicture(as: theirs, coarsely: isBlurred) else {
+            return false
+        }
         return !item.isVideo
             || relation != .sameSize && abs(duration - other.duration) <= Self.maxDurationDifference
     }
