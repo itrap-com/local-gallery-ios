@@ -210,6 +210,7 @@ private final class Scan {
         for batch in batches(of: clusters, upTo: 400) {
             let positions = batch.filter(needsDetails).flatMap(\.members)
             let details = await readDetails(of: positions) { done, _ in progress(2)(seen + done, total) }
+            let frames = await readFrames(of: batch.filter(needsFrames).map(\.members))
             seen += positions.count
             unsettled.subtract(details.keys)
             for cluster in batch {
@@ -218,7 +219,9 @@ private final class Scan {
                     var copy = item.copy
                     copy.content = contents[position]?.hash
                     copy.worth.formUnion(extras(library.object(at: item.index), raw: raw))
-                    return LikelyCopy(item: copy, detail: details[position], duration: item.duration)
+                    return LikelyCopy(
+                        item: copy, detail: details[position], duration: item.duration, frames: frames[position] ?? []
+                    )
                 }
                 groups += CopyGrouping.duplicates(copies, isCancelled: { Task.isCancelled }) ?? []
             }
@@ -272,11 +275,15 @@ private final class Scan {
     /// time lapse, it would take too much time and memory.
     private func needsDetails(_ cluster: Cluster) -> Bool {
         guard cluster.looksAlike, cluster.members.count <= 10_000 else { return false }
-        let copies = cluster.members.map { items[$0].copy }
-        if copies[0].isVideo {
-            return copies.contains { $0.pixelCount != copies[0].pixelCount }
-        }
         return Set(cluster.members.map { contents[$0]?.hash ?? "\($0)" }).count > 1
+    }
+
+    /// Whether frames from the middle of a cluster's videos can tell more: whether a video of the same size
+    /// is a copy, and whether one of another size only starts the same. A camera that always films one
+    /// spot can make hundreds that start alike; reading all of them would take long, so those keep the rule
+    /// that a copy has another size.
+    private func needsFrames(_ cluster: Cluster) -> Bool {
+        items[cluster.members[0]].shape.isVideo && cluster.members.count <= 100 && needsDetails(cluster)
     }
 
     /// Clusters in portions of about `count` items.
@@ -310,18 +317,43 @@ private final class Scan {
 
     /// Finds photos that look alike, and photos that are one photo edited: recolored, cropped, mirrored or
     /// turned. Looks suggest the edits, and a closer look of just those photos decides.
+    ///
+    /// Videos are compared with videos only: first by how they start, and then those that start alike by
+    /// the frame in their middle.
     func findSimilar() async -> DuplicateScanner.Findings {
-        let photos = items.indices.filter { !items[$0].shape.isVideo }
-        let unseen = await readLooks(of: photos)
+        let unseen = await readLooks(of: Array(items.indices))
         await report(.grouping)
-        let listed = photos.compactMap { position in looks[position].map { (position, $0) } }
+        let listed = items.indices.filter { !items[$0].shape.isVideo }.compactMap { position in
+            looks[position].map { (position, $0) }
+        }
         let candidates = listed.map { (item: items[$0.0].copy, look: $0.1) }
         let possible = CopyGrouping.possibleEdits(candidates, isCancelled: { Task.isCancelled }) ?? []
         let edits = await confirm(possible, positions: listed.map(\.0), aspects: listed.map(\.1.aspect))
-        let groups = CopyGrouping.similar(candidates, edits: edits, isCancelled: { Task.isCancelled })
+        let photoGroups = CopyGrouping.similar(candidates, edits: edits, isCancelled: { Task.isCancelled }) ?? []
+        let (videoGroups, unframed) = await similarVideos()
         return DuplicateScanner.Findings(
-            groups: groups ?? [], checkedCount: photos.count, unreadableCount: unseen.count
+            groups: CopyGrouping.sorted(photoGroups + videoGroups),
+            checkedCount: items.count,
+            unreadableCount: unseen.count + unframed
         )
+    }
+
+    /// Groups of videos that start alike and are alike in the middle too, and how many videos that
+    /// start like another couldn't be read.
+    private func similarVideos() async -> ([CopyGroup], Int) {
+        let videos = items.indices.filter { items[$0].shape.isVideo }.compactMap { position in
+            looks[position].map { (position, $0) }
+        }
+        let starts = CopyGrouping.similar(videos.map { (item: items[$0.0].copy, look: $0.1) }) ?? []
+        let started = Set(starts.flatMap { $0.copies.map(\.id) })
+        let involved = videos.filter { started.contains(items[$0.0].copy.id) }
+        guard !involved.isEmpty, !Task.isCancelled else { return ([], 0) }
+        let middles = await readMiddles(of: involved.map(\.0))
+        let framed = involved.compactMap { position, look in middles[position].map { (position, look, $0) } }
+        let groups = CopyGrouping.similar(
+            framed.map { (item: items[$0.0].copy, look: $0.1) }, middles: framed.map(\.2), isCancelled: { Task.isCancelled }
+        )
+        return (groups ?? [], involved.count - framed.count)
     }
 
     /// Takes closer looks of the photos in possible edits and keeps the edits they confirm. `positions` and
@@ -419,6 +451,48 @@ private final class Scan {
         return details
     }
 
+    /// Frames from the middle of the videos in each cluster, read at the same times for likely copies.
+    private func readFrames(of clusters: [[Int]]) async -> [Int: [PictureDetail]] {
+        var times: [String: [Double]] = [:]
+        for cluster in clusters {
+            let found = LikelyCopy.frameTimes(durations: cluster.map { items[$0].duration })
+            for (position, frameTimes) in zip(cluster, found) {
+                times[items[position].copy.id] = frameTimes
+            }
+        }
+        let wanted = times
+        var frames: [Int: [PictureDetail]] = [:]
+        _ = await read(clusters.flatMap { $0 }, progress: { _, _ in .confirming(count: 0, share: 1) }, reportsProgress: false) { _, _ in
+            false
+        } work: { asset in
+            guard let at = wanted[asset.localIdentifier],
+                  let details = await PictureSampler.frameDetails(of: asset, at: at)
+            else { throw CocoaError(.fileReadUnknown) }
+            return details
+        } remember: { details, position in
+            frames[position] = details
+            return nil
+        }
+        return frames
+    }
+
+    /// Looks of the frame in the middle of each video.
+    private func readMiddles(of positions: [Int]) async -> [Int: PictureLook] {
+        var middles: [Int: PictureLook] = [:]
+        _ = await read(positions, progress: { done, total in
+            .confirming(count: total, share: Double(done) / Double(max(total, 1)))
+        }) { _, _ in
+            false
+        } work: { asset in
+            guard let look = await PictureSampler.middleLook(of: asset) else { throw CocoaError(.fileReadUnknown) }
+            return look
+        } remember: { look, position in
+            middles[position] = look
+            return nil
+        }
+        return middles
+    }
+
     /// How many items are read at a time. Much of PhotoKit only answers while a thread waits for it, and the
     /// whole app shares one thread per core for such work, so this always leaves at least one free.
     private static let readers = max(1, min(4, ProcessInfo.processInfo.activeProcessorCount - 1))
@@ -431,6 +505,7 @@ private final class Scan {
     private func read<Output: Sendable>(
         _ positions: [Int],
         progress: (Int, Int) -> DuplicateScanner.Progress,
+        reportsProgress: Bool = true,
         recall: (ScanCache.Entry, Int) -> Bool,
         work: @escaping @Sendable (PHAsset) async throws -> Output,
         remember: (Output, Int) -> ((inout ScanCache.Entry) -> Void)?
@@ -442,7 +517,9 @@ private final class Scan {
         }
         var done = positions.count - waiting.count
         var unreadable: [Int] = []
-        await report(progress(done, positions.count))
+        if reportsProgress {
+            await report(progress(done, positions.count))
+        }
         var nextReport = ContinuousClock.now
         // iOS may end Gallery while it is in the background, and a first scan can take many minutes.
         var nextSave = ContinuousClock.now + .seconds(60)
@@ -473,7 +550,7 @@ private final class Scan {
                 } else if !Task.isCancelled {
                     unreadable.append(position)
                 }
-                if ContinuousClock.now >= nextReport {
+                if reportsProgress, ContinuousClock.now >= nextReport {
                     nextReport = .now + .milliseconds(100)
                     await report(progress(done, positions.count))
                 }

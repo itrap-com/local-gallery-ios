@@ -1,3 +1,4 @@
+import AVFoundation
 import GalleryCore
 import Photos
 import UIKit
@@ -67,6 +68,56 @@ enum PictureSampler {
         let width = max(1, Int((size.width * share).rounded()))
         let height = max(1, Int((size.height * share).rounded()))
         return PictureDetail(rgba: pixels(of: image, width: width, height: height), width: width, height: height)
+    }
+
+    /// Closer looks of a video at the given times, in seconds. Returns nil when the video is only in iCloud,
+    /// because nothing is downloaded, or when a frame can't be read.
+    static func frameDetails(of asset: PHAsset, at times: [Double]) async -> [PictureDetail]? {
+        guard let images = await frames(of: asset, at: times) else { return nil }
+        let details = images.compactMap { image in autoreleasepool { detail(of: UIImage(cgImage: image)) } }
+        return details.count == times.count ? details : nil
+    }
+
+    /// The look of the frame in the middle of a video, or nil as for `frameDetails`.
+    static func middleLook(of asset: PHAsset) async -> PictureLook? {
+        guard asset.duration > 0, let image = await frames(of: asset, at: [asset.duration / 2])?.first else { return nil }
+        return autoreleasepool {
+            look(of: UIImage(cgImage: image), aspect: Double(image.width) / Double(max(image.height, 1)))
+        }
+    }
+
+    /// Frames of the video on this iPhone, turned the way it plays and at most four times as large as the
+    /// drawing. Each frame is the one shown at that time, not the nearest keyframe: a copy that was
+    /// compressed again has its keyframes elsewhere.
+    private static func frames(of asset: PHAsset, at times: [Double]) async -> [CGImage]? {
+        guard let video = await localVideo(of: asset) else { return nil }
+        let generator = AVAssetImageGenerator(asset: video)
+        generator.appliesPreferredTrackTransform = true
+        let side = CGFloat(4 * PictureDetail.sampleSide)
+        generator.maximumSize = CGSize(width: side, height: side)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        var images: [CGImage] = []
+        for time in times {
+            guard !Task.isCancelled,
+                  let (image, _) = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600))
+            else { return nil }
+            images.append(image)
+        }
+        return images
+    }
+
+    /// The video as it plays in Photos, with edits, if all of it is on this iPhone.
+    private static func localVideo(of asset: PHAsset) async -> AVAsset? {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        return await withCheckedContinuation { continuation in
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
+                continuation.resume(returning: video)
+            }
+        }
     }
 
     /// The best version on this iPhone, up to `side` pixels long.

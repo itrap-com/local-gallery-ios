@@ -135,6 +135,15 @@ public struct PictureDetail: Sendable {
     }
 
     /// The brightness in cells twice as wide and twice as high, rounded.
+    /// Whether two frames from the middle of videos are the same frame. Unlike a photo, a frame may be
+    /// plain, such as a dark one between scenes; then it has to be the same plain picture.
+    func showsSameFrame(as other: PictureDetail, coarsely: Bool = false) -> Bool {
+        guard isTelling == other.isTelling else { return false }
+        if isTelling { return showsSamePicture(as: other, coarsely: coarsely) }
+        return Self.isClose(colors, other.colors, limit: Self.maxColorDifference)
+            && Self.isClose(Self.halved(brightness), Self.halved(other.brightness), limit: Self.maxCellDifference)
+    }
+
     static func halved(_ cells: [UInt8]) -> [UInt8] {
         let side = gridSize / 2
         var halved = [UInt8](repeating: 0, count: side * side)
