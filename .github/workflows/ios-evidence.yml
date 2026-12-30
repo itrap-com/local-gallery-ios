@@ -139,25 +139,6 @@ jobs:
           # Installed before access is set, so the photo-access state belongs to this install.
           xcrun simctl install "$UDID" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/LocalGallery.app"
 
-      # The runner image has no ffmpeg, and without it the library gets no videos. Only the full job
-      # scans for duplicates and similar videos, so only it installs ffmpeg. A failed install leaves the
-      # job without videos, and the summary says so, instead of failing the evidence.
-      - name: ffmpeg for fixture videos
-        if: matrix.access == 'full'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-        run: |
-          start=$SECONDS
-          if brew install ffmpeg > "$RUNNER_TEMP/logs/brew.log" 2>&1; then
-            echo "- ffmpeg: $(ffmpeg -version | head -n 1 | cut -d ' ' -f 1-3), installed in $((SECONDS - start)) s" >> "$RUNNER_TEMP/summary.md"
-          else
-            tail -n 40 "$RUNNER_TEMP/logs/brew.log"
-            echo "- ffmpeg: brew install failed after $((SECONDS - start)) s, so the library has no videos" >> "$RUNNER_TEMP/summary.md"
-          fi
-
       - name: Seed the photo library
         run: |
           set -euo pipefail
