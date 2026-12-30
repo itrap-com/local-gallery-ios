@@ -9,8 +9,9 @@ metadata chunk at all (no EXIF, text or timestamp), so nothing about a person, p
 them. Boxes and sizes follow the file number, so every run writes the same files.
 
 Unless <count> is 0, it adds a few pictures that were saved more than once, for Clean Duplicates:
-drawn ones with an identical and a smaller copy, and a solid color with an identical one. Their names
-come first, so they are there even when seeding stops early.
+drawn ones with an identical and a smaller copy, and a solid color with an identical one. For Similar
+Photos it adds one drawn picture edited twice: mirrored, and cropped to its middle. Their names come
+first, so they are there even when seeding stops early.
 
 Videos need ffmpeg. When it is on PATH, one MP4 per hundred pictures (at least one, at most 50) is
 written with its metadata stripped: six seconds of three colors that turn, and a quiet tone. Otherwise
@@ -118,11 +119,26 @@ def halved(rows):
     ]
 
 
+def mirrored(rows):
+    """The same picture flipped left to right."""
+    return [b"".join(row[i:i + 3] for i in range(len(row) - 3, -1, -3)) for row in rows]
+
+
+def cropped(rows, keep):
+    """The middle of a picture: `keep` of its width and height."""
+    height, width = len(rows), len(rows[0]) // 3
+    left, top = round(width * (1 - keep) / 2), round(height * (1 - keep) / 2)
+    right, bottom = width - left, height - top
+    return [row[3 * left:3 * right] for row in rows[top:bottom]]
+
+
 def write_copies(out):
-    """Pictures that were saved more than once. Returns how many files that makes."""
+    """Pictures that were saved more than once, and one that was edited. Returns how many files that makes."""
     width, height = 1200, 900
     landscape, portrait = drawing(1, width, height), drawing(2, height, width)
     plain = png(400, solid(400, 400, (94, 129, 172)))
+    edited = drawing(3, width, height)
+    middle = cropped(edited, 0.8)
     files = {
         "copies-1-original": png(width, landscape),
         "copies-1-saved-again": png(width, landscape),
@@ -131,6 +147,9 @@ def write_copies(out):
         "copies-2-smaller": png(height // 2, halved(portrait)),
         "copies-3-plain": plain,
         "copies-3-plain-saved-again": plain,
+        "edits-4-original": png(width, edited),
+        "edits-4-mirrored": png(width, mirrored(edited)),
+        "edits-4-cropped": png(len(middle[0]) // 3, middle),
     }
     for name, data in files.items():
         (out / f"{name}.png").write_bytes(data)
@@ -185,7 +204,7 @@ def main(argv):
     else:
         written, codec = write_videos(out, wanted, ffmpeg)
         videos = f"videos: {written} MP4 ({codec})" if written else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4"
-    print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once; {videos}")
+    print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once and 1 edited twice; {videos}")
     return 0
 
 

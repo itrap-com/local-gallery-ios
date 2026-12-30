@@ -285,12 +285,26 @@ public enum CopyGrouping {
     /// carry over (A like B and B like C doesn't make A like C), so chaining neighbours together, as
     /// Android does, can offer to delete a picture that looks nothing like the one that stays.
     ///
+    /// `edits` are pairs of positions in `items` that a closer look found to be one photo edited, from
+    /// `confirmedEdits`. They count as similar too, whenever they were taken.
+    ///
     /// Returns nil when `isCancelled` says to stop.
     public static func similar(
         _ items: [(item: CopyCandidate, look: PictureLook)],
+        edits: [PossibleEdit] = [],
         isCancelled: () -> Bool = { false }
     ) -> [CopyGroup]? {
-        let ranked = items.sorted { $0.item.isBetterToKeep(than: $1.item, for: .similar) }
+        let order = items.indices.sorted { items[$0].item.isBetterToKeep(than: items[$1].item, for: .similar) }
+        let ranked = order.map { items[$0] }
+        var rankOf = [Int](repeating: 0, count: items.count)
+        for (rank, position) in order.enumerated() {
+            rankOf[position] = rank
+        }
+        var edited: [Int: [Int]] = [:]
+        for edit in edits {
+            edited[rankOf[edit.first], default: []].append(rankOf[edit.second])
+            edited[rankOf[edit.second], default: []].append(rankOf[edit.first])
+        }
         let looks = ranked.map(\.look)
         let colors = ColorIndex(looks)
         let times = TimeIndex(ranked.map(\.item.date))
@@ -303,6 +317,10 @@ public enum CopyGrouping {
             var members = [ranked[leader].item]
             func add(_ other: Int, isNearInTime: Bool) {
                 guard !isTaken[other], matcher.isSimilar(looks[other], isNearInTime: isNearInTime) else { return }
+                isTaken[other] = true
+                members.append(ranked[other].item)
+            }
+            for other in edited[leader] ?? [] where !isTaken[other] {
                 isTaken[other] = true
                 members.append(ranked[other].item)
             }

@@ -19,8 +19,11 @@ public struct PictureLook: Codable, Equatable, Sendable {
     let green: UInt8
     let blue: UInt8
     /// Width divided by height.
-    let aspect: Double
+    public let aspect: Double
     let isScreenshot: Bool
+    /// The middle of the picture as if it were cropped, for finding edited copies. Empty for looks made without the
+    /// picture.
+    let views: [View]
 
     static let gridSize = 16
     private static let cellWidth = 9
@@ -51,7 +54,8 @@ public struct PictureLook: Codable, Equatable, Sendable {
         green: UInt8 = 0,
         blue: UInt8 = 0,
         aspect: Double = 1,
-        isScreenshot: Bool = false
+        isScreenshot: Bool = false,
+        views: [View] = []
     ) {
         self.brighter = brighter
         self.darker = darker
@@ -60,6 +64,7 @@ public struct PictureLook: Codable, Equatable, Sendable {
         self.blue = blue
         self.aspect = aspect
         self.isScreenshot = isScreenshot
+        self.views = views
     }
 
     /// Reads a picture squeezed into `sampleWidth` x `sampleHeight` RGBA bytes, row by row from the
@@ -70,6 +75,7 @@ public struct PictureLook: Codable, Equatable, Sendable {
         var brightness: [Double] = []
         brightness.reserveCapacity(Self.gridSize * Self.gridSize)
         var totals = (red: 0, green: 0, blue: 0)
+        var pixels = [Double](repeating: 0, count: Self.sampleWidth * Self.sampleHeight)
         for row in 0..<Self.gridSize {
             for column in 0..<Self.gridSize {
                 var red = 0
@@ -81,6 +87,9 @@ public struct PictureLook: Codable, Equatable, Sendable {
                         red += Int(rgba[offset])
                         green += Int(rgba[offset + 1])
                         blue += Int(rgba[offset + 2])
+                        pixels[y * Self.sampleWidth + x] = Double(
+                            299 * Int(rgba[offset]) + 587 * Int(rgba[offset + 1]) + 114 * Int(rgba[offset + 2])
+                        ) / 1000
                     }
                 }
                 brightness.append(Double(299 * red + 587 * green + 114 * blue) / Double(1000 * cellPixels))
@@ -90,15 +99,16 @@ public struct PictureLook: Codable, Equatable, Sendable {
             }
         }
         let cells = Self.clearCells(brightness: brightness)
-        let pixels = Self.sampleWidth * Self.sampleHeight
+        let count = Self.sampleWidth * Self.sampleHeight
         self.init(
             brighter: cells.brighter,
             darker: cells.darker,
-            red: UInt8(totals.red / pixels),
-            green: UInt8(totals.green / pixels),
-            blue: UInt8(totals.blue / pixels),
+            red: UInt8(totals.red / count),
+            green: UInt8(totals.green / count),
+            blue: UInt8(totals.blue / count),
             aspect: aspect,
-            isScreenshot: isScreenshot
+            isScreenshot: isScreenshot,
+            views: Self.views(brightness: pixels, aspect: aspect)
         )
     }
 
@@ -229,7 +239,7 @@ struct LookMatcher {
 }
 
 extension SIMD4<UInt64> {
-    fileprivate var bitCount: Int {
+    var bitCount: Int {
         self[0].nonzeroBitCount + self[1].nonzeroBitCount + self[2].nonzeroBitCount + self[3].nonzeroBitCount
     }
 

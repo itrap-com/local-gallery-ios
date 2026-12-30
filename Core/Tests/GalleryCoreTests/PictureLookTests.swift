@@ -38,7 +38,9 @@ final class PictureLookTests: XCTestCase {
 
     func testAverageColorAndAspectComeFromTheDrawing() throws {
         let look = try XCTUnwrap(PictureLook(rgba: drawing { _, _ in (200, 100, 50) }, aspect: 1.5))
-        XCTAssertEqual(look, PictureLook(brighter: .zero, darker: .zero, red: 200, green: 100, blue: 50, aspect: 1.5))
+        XCTAssertEqual([look.red, look.green, look.blue], [200, 100, 50])
+        XCTAssertEqual(look.aspect, 1.5)
+        XCTAssertTrue(look.isPlain)
     }
 
     func testRowsAreReadFromTheTop() throws {
