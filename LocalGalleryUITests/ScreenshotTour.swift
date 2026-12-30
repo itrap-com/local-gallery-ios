@@ -161,9 +161,10 @@ final class ScreenshotTour: XCTestCase {
         close.tap()
         try require(close.waitForNonExistence(timeout: 15), "The copies did not close.")
 
-        for command in ["Deselect", "Keep All"] {
-            let button = app.buttons[command].firstMatch
-            try require(Gallery.reveal(button, in: app), "\(command) is missing from the first group.")
+        // A group whose copies start unselected, such as videos, offers Select Others in place of Deselect.
+        for commands in [["Deselect", "Select Others"], ["Keep All"]] {
+            let button = app.buttons.matching(NSPredicate(format: "label IN %@", commands)).firstMatch
+            try require(Gallery.reveal(button, in: app), "\(commands.joined(separator: " or ")) is missing from the first group.")
             button.tap()
         }
         // Offered for five seconds only.
