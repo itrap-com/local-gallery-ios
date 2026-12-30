@@ -78,8 +78,9 @@ final class ScreenshotTour: XCTestCase {
         let app = try openLibraryForTools()
         app.navigationBars.buttons["More"].tap()
         app.buttons["Slideshow"].tap()
-        // Tiles are buttons, so the only image called Photo is the slide.
-        let slide = app.images["Photo"].firstMatch
+        // Tiles are buttons, so the only image called Photo or Video is the slide. With videos in the library
+        // it may start with one.
+        let slide = app.images.matching(NSPredicate(format: "label IN %@", ["Photo", "Video"])).firstMatch
         try require(slide.waitForExistence(timeout: 15), "The slideshow did not start.")
         // A tap pauses it, which keeps its controls on screen.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
