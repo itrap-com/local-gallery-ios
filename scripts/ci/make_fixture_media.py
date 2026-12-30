@@ -183,6 +183,21 @@ def write_videos(out, count, ffmpeg):
     return 0, None
 
 
+def write_video_copies(out, ffmpeg, codec):
+    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many."""
+    first = out / "fixture-video-001.mp4"
+    made = 0
+    for name, scale in (("again", "iw:ih"), ("smaller", "iw/2:ih/2")):
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(first), "-vf", f"scale={scale}",
+             "-c:v", codec, "-q:v", "9", "-pix_fmt", "yuv420p", "-c:a", "copy",
+             "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001-{name}.mp4")],
+            capture_output=True,
+        )
+        made += result.returncode == 0
+    return made
+
+
 def main(argv):
     if len(argv) != 3 or not argv[2].isdigit():
         print("usage: make_fixture_media.py <out-dir> <count>", file=sys.stderr)
@@ -203,7 +218,9 @@ def main(argv):
         videos = "videos: skipped, ffmpeg is not installed on this runner"
     else:
         written, codec = write_videos(out, wanted, ffmpeg)
-        videos = f"videos: {written} MP4 ({codec})" if written else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4"
+        copied = write_video_copies(out, ffmpeg, codec) if written else 0
+        videos = (f"videos: {written} MP4 ({codec}) and {copied} copies of the first" if written
+                  else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4")
     print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once and 1 edited twice; {videos}")
     return 0
 

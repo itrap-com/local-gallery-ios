@@ -3,7 +3,7 @@ public enum CleanupKind: Sendable {
     /// One photo or video saved more than once: the same files, or the same picture in another size
     /// or file.
     case duplicates
-    /// Different photos that look alike.
+    /// Different photos that look alike, and different videos.
     case similar
 }
 
@@ -182,11 +182,28 @@ public struct LikelyCopy: Sendable {
     let detail: PictureDetail?
     /// How long a video is, in seconds.
     let duration: Double
+    /// Closer looks of a video at `frameShares` of its length, or none when they couldn't be read.
+    let frames: [PictureDetail]
 
-    public init(item: CopyCandidate, detail: PictureDetail? = nil, duration: Double = 0) {
+    public init(item: CopyCandidate, detail: PictureDetail? = nil, duration: Double = 0, frames: [PictureDetail] = []) {
         self.item = item
         self.detail = detail
         self.duration = duration
+        self.frames = frames
+    }
+
+    /// Where in a video its frames are compared: a quarter, half and three quarters of the way.
+    public static let frameShares = [0.25, 0.5, 0.75]
+
+    /// The times, in seconds, at which to read the frames of videos with these lengths. Copies differ in
+    /// length by a few frames, so each video's times come from the shortest length among those it may be
+    /// a copy of. Otherwise the frames of a long video would be read up to a fifth of a second apart.
+    public static func frameTimes(durations: [Double]) -> [[Double]] {
+        let sorted = durations.sorted()
+        return durations.map { duration in
+            let shortest = sorted.first { $0 >= duration - maxDurationDifference } ?? duration
+            return frameShares.map { $0 * shortest }
+        }
     }
 
     /// Re-saving can change a video's length by a few frames.
@@ -197,9 +214,10 @@ public struct LikelyCopy: Sendable {
 
     /// Whether both are the same photo or video: the same files, or the same picture in another file.
     ///
-    /// For a video the picture is only its first frame. A camera that always films the same spot makes
-    /// many videos that start and last the same, but all in one size. So a video in another file counts
-    /// only when its size is another one too.
+    /// A video is compared by its first frame and its length, and by three frames from its middle when
+    /// both could be read. Then a video in another file of the same size counts too, such as one exported
+    /// again. Without them, a camera that always films the same spot makes many videos that start and last
+    /// the same, all in one size; so a video in another file counts only when its size is another one too.
     func isCopy(of other: LikelyCopy) -> Bool {
         guard item.isVideo == other.item.isVideo else { return false }
         let relation = item.relation(to: other.item)
@@ -209,8 +227,13 @@ public struct LikelyCopy: Sendable {
         guard let detail, let theirs = other.detail, detail.showsSamePicture(as: theirs, coarsely: isBlurred) else {
             return false
         }
-        return !item.isVideo
-            || relation != .sameSize && abs(duration - other.duration) <= Self.maxDurationDifference
+        guard item.isVideo else { return true }
+        guard abs(duration - other.duration) <= Self.maxDurationDifference else { return false }
+        let count = Self.frameShares.count
+        guard frames.count == count, other.frames.count == count else { return relation != .sameSize }
+        // Frames are compared in larger cells: a video compressed again loses more of its fine detail than a
+        // photo does, and three frames together with the first and the length rarely all agree by chance.
+        return zip(frames, other.frames).allSatisfy { $0.showsSameFrame(as: $1, coarsely: true) }
     }
 }
 
@@ -288,12 +311,17 @@ public enum CopyGrouping {
     /// `edits` are pairs of positions in `items` that a closer look found to be one photo edited, from
     /// `confirmedEdits`. They count as similar too, whenever they were taken.
     ///
+    /// `middles` are looks of the middle of videos, one for each item. Then a video is similar only when
+    /// its middle is similar too, so two clips that only start alike stay apart.
+    ///
     /// Returns nil when `isCancelled` says to stop.
     public static func similar(
         _ items: [(item: CopyCandidate, look: PictureLook)],
         edits: [PossibleEdit] = [],
+        middles: [PictureLook]? = nil,
         isCancelled: () -> Bool = { false }
     ) -> [CopyGroup]? {
+        precondition(middles == nil || middles?.count == items.count, "one middle for each video")
         let order = items.indices.sorted { items[$0].item.isBetterToKeep(than: items[$1].item, for: .similar) }
         let ranked = order.map { items[$0] }
         var rankOf = [Int](repeating: 0, count: items.count)
@@ -306,6 +334,7 @@ public enum CopyGrouping {
             edited[rankOf[edit.second], default: []].append(rankOf[edit.first])
         }
         let looks = ranked.map(\.look)
+        let rankedMiddles = middles.map { middles in order.map { middles[$0] } }
         let colors = ColorIndex(looks)
         let times = TimeIndex(ranked.map(\.item.date))
         var isTaken = [Bool](repeating: false, count: ranked.count)
@@ -314,9 +343,14 @@ public enum CopyGrouping {
             if isCancelled() { return nil }
             isTaken[leader] = true
             let matcher = LookMatcher(looks[leader])
+            let middleMatcher = rankedMiddles.map { LookMatcher($0[leader]) }
             var members = [ranked[leader].item]
             func add(_ other: Int, isNearInTime: Bool) {
                 guard !isTaken[other], matcher.isSimilar(looks[other], isNearInTime: isNearInTime) else { return }
+                if let middleMatcher, let rankedMiddles,
+                   !middleMatcher.isSimilar(rankedMiddles[other], isNearInTime: isNearInTime) {
+                    return
+                }
                 isTaken[other] = true
                 members.append(ranked[other].item)
             }
@@ -339,7 +373,7 @@ public enum CopyGrouping {
 
     /// Puts the groups that would free the most first, then the ones with the most copies, then the
     /// newest.
-    static func sorted(_ groups: [CopyGroup]) -> [CopyGroup] {
+    public static func sorted(_ groups: [CopyGroup]) -> [CopyGroup] {
         groups.sorted { a, b in
             let sizes = (a.reclaimableBytes, b.reclaimableBytes)
             if sizes.0 != sizes.1 { return sizes.0 > sizes.1 }

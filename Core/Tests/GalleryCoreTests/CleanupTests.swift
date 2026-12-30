@@ -175,6 +175,58 @@ final class CleanupTests: XCTestCase {
         XCTAssertFalse(try isCopy(pixels: 2, duration: 10, isVideo: false), "a photo of the first frame")
     }
 
+    /// With frames from its middle, a video of the same size in another file can be a copy, and one that
+    /// only starts the same isn't.
+    func testAVideosMiddleDecidesWhenItWasRead() throws {
+        let same = [try picture(), try checkered(), try picture(changedBy: 40)]
+        func isCopy(pixels: Int, frames: [PictureDetail], theirs: [PictureDetail]? = nil, duration: Double = 10) throws -> Bool {
+            let full = LikelyCopy(
+                item: item("full", isVideo: true, pixels: 12, content: "x"), detail: try picture(), duration: 10, frames: theirs ?? same
+            )
+            return full.isCopy(of: LikelyCopy(
+                item: item("other", isVideo: true, pixels: pixels), detail: try picture(), duration: duration, frames: frames
+            ))
+        }
+        XCTAssertTrue(try isCopy(pixels: 12, frames: same), "exported again")
+        XCTAssertTrue(try isCopy(pixels: 2, frames: same))
+        let otherMiddle = [try picture(), try picture(changedBy: 40), try picture(changedBy: 40)]
+        XCTAssertFalse(try isCopy(pixels: 2, frames: otherMiddle), "only the start is the same")
+        XCTAssertFalse(try isCopy(pixels: 12, frames: same, duration: 10.5))
+        XCTAssertFalse(try isCopy(pixels: 12, frames: Array(same.prefix(2))), "a frame is missing, so the size has to differ")
+        XCTAssertFalse(try isCopy(pixels: 12, frames: same, theirs: []))
+        XCTAssertTrue(try isCopy(pixels: 2, frames: [], theirs: []), "neither was read: as before")
+    }
+
+    /// A dark frame between scenes shows nothing clear, so it has to be the same dark frame.
+    func testAPlainFrameHasToBeTheSamePlainFrame() throws {
+        func plain(_ value: UInt8) throws -> PictureDetail {
+            try XCTUnwrap(PictureDetail(drawing: Array((0..<(PictureDetail.sampleSide * PictureDetail.sampleSide)).map { _ in [value, value, value, 255] }.joined())))
+        }
+        XCTAssertTrue(try plain(10).showsSameFrame(as: plain(12)))
+        XCTAssertFalse(try plain(10).showsSameFrame(as: plain(60)))
+        XCTAssertFalse(try plain(10).showsSameFrame(as: picture()))
+        XCTAssertTrue(try picture().showsSameFrame(as: picture(changedBy: 4)))
+        XCTAssertFalse(try picture().showsSameFrame(as: picture(changedBy: 40)))
+    }
+
+    func testFramesOfCopiesAreReadAtTheSameTimes() {
+        let times = LikelyCopy.frameTimes(durations: [10.2, 10, 30, 10.1])
+        XCTAssertEqual(times[0], [2.5, 5, 7.5])
+        XCTAssertEqual(times[1], [2.5, 5, 7.5])
+        XCTAssertEqual(times[3], [2.5, 5, 7.5])
+        XCTAssertEqual(times[2], [7.5, 15, 22.5])
+        XCTAssertEqual(LikelyCopy.frameTimes(durations: []), [])
+    }
+
+    /// Two clips that start alike are similar only when their middles are similar too.
+    func testSimilarVideosNeedSimilarMiddles() {
+        let videos = [item("a", isVideo: true, date: 1), item("b", isVideo: true, date: 2), item("c", isVideo: true, date: 3)]
+        let starts = videos.map { (item: $0, look: look(0)) }
+        XCTAssertEqual(CopyGrouping.similar(starts)?.first?.copies.count, 3)
+        let grouped = CopyGrouping.similar(starts, middles: [look(0), look(5), look(80)])
+        XCTAssertEqual(grouped?.map { $0.copies.map(\.id) }, [["a", "b"]])
+    }
+
     func testGroupsThatFreeTheMostComeFirst() {
         let groups = CopyGrouping.measured(identical([
             item("small1", date: 1), item("small2", date: 2),

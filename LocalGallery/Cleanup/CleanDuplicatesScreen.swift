@@ -79,7 +79,7 @@ struct CleanDuplicatesScreen: View {
                     message: ([
                         outcome.foundSome
                             ? "Deleted items take up space until they leave Recently Deleted in Photos."
-                            : "Gallery checked \(outcome.checkedCount.formatted()) \(cleaner.kind == .similar ? "photos" : "photos and videos").",
+                            : "Gallery checked \(outcome.checkedCount.formatted()) photos and videos.",
                     ] + notes(outcome)).joined(separator: " "),
                     actionTitle: "Scan Again",
                     action: { cleaner.start(cleaner.kind) },
@@ -102,7 +102,7 @@ struct CleanDuplicatesScreen: View {
         if outcome.unreadableCount > 0 {
             let items = outcome.unreadableCount == 1 ? "1 item" : "\(outcome.unreadableCount.formatted()) items"
             notes.append(cleaner.kind == .similar
-                ? "\(items) couldn't be checked, because this iPhone has no preview of them."
+                ? "\(items) couldn't be checked, because this iPhone has no preview of them, or the video is only in iCloud."
                 : "\(items) couldn't be checked. Their originals may be only in iCloud, and Gallery doesn't download them.")
         }
         if outcome.keptGroupCount > 0 {
@@ -163,7 +163,7 @@ struct CleanDuplicatesScreen: View {
         let groups = count == 1 ? "1 group" : "\(count.formatted()) groups"
         return cleaner.kind == .duplicates
             ? "\(groups) of copies. The best one stays in each. Identical copies and smaller still photos start selected, unless they have something it lacks, such as an earlier date, a location or edits."
-            : "\(groups) of photos that look alike. Compare them, then select the ones you don't need."
+            : "\(groups) of photos or videos that look alike. Compare them, then select the ones you don't need."
     }
 
     /// What else a deletion does.
@@ -238,7 +238,7 @@ private struct ScanChooser: View {
                     .similar,
                     symbol: "square.on.square",
                     title: "Similar Photos",
-                    text: "Different photos that look alike, such as several tries at one shot, and edited versions: cropped, mirrored, turned or in other colors. Nothing is selected until you choose."
+                    text: "Different photos that look alike, such as several tries at one shot, and edited versions: cropped, mirrored, turned or in other colors. Videos that start and go on alike too. Nothing is selected until you choose."
                 )
                 Text("The first scan looks at every item, so it can take a few minutes. It runs on this iPhone, and nothing is downloaded from iCloud. Hidden items and bursts are left out.")
                     .font(.footnote)
@@ -338,7 +338,7 @@ private struct CopyGroupCard: View {
         let count = cleaner.review.markedCount(in: group.id)
         VStack(alignment: .leading, spacing: 10) {
             AdaptiveRow {
-                Text("\(group.copies.count) \(cleaner.kind == .similar ? "photos" : "copies")")
+                Text("\(group.copies.count) \(cleaner.kind == .duplicates ? "copies" : group.copies[0].isVideo ? "videos" : "photos")")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
             } trailing: {

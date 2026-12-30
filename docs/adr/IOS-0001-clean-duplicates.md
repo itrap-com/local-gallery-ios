@@ -328,4 +328,42 @@ only of photos in possible edits, some hundreds of pairs at a time.
 - Similar Photos now reads closer looks as Duplicates does, of a few photos in a hundred in the
   measurements. Photos that are only in iCloud are compared by the version on the phone.
 - Not measured: anything on an iPhone, and how a real library divides between possible and confirmed
-  edits. Videos are still only compared by their first frame in Duplicates, and left out of Similar Photos.
+  edits.
+
+### Videos: frames from the middle
+
+Until now a video was compared by its first frame and its length only. A video that started like
+another, in another size, was taken for its copy, and a copy in the same size, such as one exported
+again, could only be found when its files were identical. Videos were left out of Similar Photos.
+
+- **Duplicates:** of the videos in a group of likely copies, up to 100, the frames at a quarter, half
+  and three quarters of their length are read from the video on the iPhone, never from iCloud, and
+  compared in 64 x 64 cells. Each video's times come from the shortest length among those it may be a
+  copy of, so the frames of two copies are read at the same moments. When all three agree, a copy in the
+  same size counts too, shown as "Looks the same" and never selected. When frames can't be read, the rule
+  stays as it was. A dark or plain frame has to be the same plain frame.
+- **Similar Photos:** videos are grouped with videos, first by how they start, as photos are, and then
+  again with the frame in their middle required to look similar too.
+
+Measured on 24 videos made with ffmpeg from Copydays photos (a slow pan over one photo, then over
+another), not on real videos:
+
+| | before | now |
+|---|---|---|
+| compressed again in the same size (CRF 32) | 0 of 24 | 24 of 24 |
+| 640 pixels wide | 24 of 24 | 24 of 24 |
+| 320 pixels wide | 23 of 24 | 22 of 24 |
+| another video that starts the same, in another size | 24 of 24 taken for a copy | 0 of 24 |
+| another video, other size (552 pairs) | — | 0 |
+| Similar: starts the same, another middle | — | 0 of 24 grouped |
+| Similar: compressed again | — | 24 of 24 grouped |
+
+Compared in 128 x 128 cells, only 17 of the 24 videos compressed again were found. A single next shot of
+a photo passes the larger cells 1 time in 10, but a copy of a video needs its first frame, three frames
+and its length to agree.
+
+Not measured: real videos, iCloud videos (they keep the old rule), how long reading frames takes on an
+iPhone, HDR and slow-motion videos. The test library gains a copy of its first video compressed again
+and a smaller one, so the simulator run reads frames; its fixture videos are smooth gradients, so the run
+shows that reading works, not that copies are found.
+
