@@ -24,6 +24,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -212,8 +213,21 @@ def main(argv):
 
     wanted = min(50, max(1, count // 100)) if count else 0
     ffmpeg = shutil.which("ffmpeg")
+    swift = Path(__file__).with_name("make_fixture_videos.swift")
     if not wanted:
         videos = "videos: none (no pictures requested)"
+    elif not ffmpeg and sys.platform == "darwin" and shutil.which("xcrun"):
+        # The macOS runner has no ffmpeg; AVFoundation writes the videos and the two copies instead. The writer
+        # is compiled with optimization, because it draws every pixel of every frame.
+        with tempfile.TemporaryDirectory() as build:
+            writer = Path(build) / "writer"
+            result = subprocess.run(["xcrun", "swiftc", "-O", "-o", str(writer), str(swift)], capture_output=True, text=True)
+            if result.returncode == 0:
+                result = subprocess.run([str(writer), str(out), str(wanted)], capture_output=True, text=True)
+        made = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "0"
+        if result.returncode != 0 or result.stderr.strip():
+            print(result.stderr.strip()[-2000:], file=sys.stderr)
+        videos = f"videos: {made} MP4 (AVFoundation H.264, including 2 copies of the first)"
     elif not ffmpeg:
         videos = "videos: skipped, ffmpeg is not installed on this runner"
     else:

@@ -78,8 +78,9 @@ final class ScreenshotTour: XCTestCase {
         let app = try openLibraryForTools()
         app.navigationBars.buttons["More"].tap()
         app.buttons["Slideshow"].tap()
-        // Tiles are buttons, so the only image called Photo is the slide.
-        let slide = app.images["Photo"].firstMatch
+        // Tiles are buttons, so the only image called Photo or Video is the slide. With videos in the library
+        // it may start with one.
+        let slide = app.images.matching(NSPredicate(format: "label IN %@", ["Photo", "Video"])).firstMatch
         try require(slide.waitForExistence(timeout: 15), "The slideshow did not start.")
         // A tap pauses it, which keeps its controls on screen.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -160,11 +161,16 @@ final class ScreenshotTour: XCTestCase {
         close.tap()
         try require(close.waitForNonExistence(timeout: 15), "The copies did not close.")
 
-        for command in ["Deselect", "Keep All"] {
-            let button = app.buttons[command].firstMatch
-            try require(Gallery.reveal(button, in: app), "\(command) is missing from the first group.")
-            button.tap()
+        // Keep All shows once nothing in the group is selected. A group whose copies start unselected, such as
+        // videos, already offers it, and its toggle reads Select Others.
+        let toggle = app.buttons.matching(NSPredicate(format: "label IN %@", ["Deselect", "Select Others"])).firstMatch
+        try require(Gallery.reveal(toggle, in: app), "The first group offers neither Deselect nor Select Others.")
+        if toggle.label == "Deselect" {
+            toggle.tap()
         }
+        let keepAll = app.buttons["Keep All"].firstMatch
+        try require(Gallery.reveal(keepAll, in: app), "Keep All is missing from the first group.")
+        keepAll.tap()
         // Offered for five seconds only.
         if app.buttons["Undo"].waitForExistence(timeout: 5) {
             capture(evidence.name("duplicateskept"))
