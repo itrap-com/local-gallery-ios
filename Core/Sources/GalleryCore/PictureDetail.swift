@@ -21,6 +21,21 @@ public struct PictureDetail: Sendable {
     /// How much two neighboring cells have to differ somewhere in the picture. In a plainer one, such
     /// as a photo of the night sky, a second shot would look the same.
     static let minStep = 4 * maxCellDifference
+    /// The limits for `Cells.rough`, which compares a picture in cells four times as large. A video of 176 x
+    /// 144 pixels, as old phones and messengers sent them, has its colors at half that size, so its edges
+    /// bleed: copies of real videos differed by up to 32 in brightness at 64 x 64, and none was found.
+    static let maxRoughCellDifference = 20
+    static let maxRoughColorDifference = 14
+
+    /// How large the cells are in which two pictures are compared.
+    public enum Cells: Sendable {
+        /// 128 x 128 cells of brightness and 16 x 16 of color.
+        case fine
+        /// 64 x 64 cells of brightness, for a copy too small to fill the drawing sharply.
+        case coarse
+        /// 32 x 32 cells of brightness and 8 x 8 of color, with wider limits, for tiny videos.
+        case rough
+    }
 
     /// Row by row from the top.
     let brightness: [UInt8]
@@ -122,40 +137,60 @@ public struct PictureDetail: Sendable {
     /// Whether both show the very same picture, so that only size, compression or the file differ.
     /// False when either is too plain to tell.
     ///
-    /// `coarsely` compares the brightness in cells twice as large, 64 x 64. That suits a copy too small to
-    /// fill the drawing sharply: iOS blurs its edges in a way of its own, and in the measurements one copy
-    /// in seven of a 320-pixel version was missed at the full size. Another shot of the same scene is as
-    /// large as the first, so it is always compared at the full size.
-    public func showsSamePicture(as other: PictureDetail, coarsely: Bool = false) -> Bool {
-        guard isTelling, other.isTelling, Self.isClose(colors, other.colors, limit: Self.maxColorDifference) else {
-            return false
+    /// `Cells.coarse` suits a copy too small to fill the drawing sharply: iOS blurs its edges in a way of its
+    /// own, and in the measurements one copy in seven of a 320-pixel version was missed at the full size.
+    /// Another shot of the same scene is as large as the first, so it is always compared at the full size.
+    public func showsSamePicture(as other: PictureDetail, in cells: Cells = .fine) -> Bool {
+        isTelling && other.isTelling && looksAlike(other, in: cells)
+    }
+
+    /// Whether two frames from the middle of videos are the same frame. Unlike a photo, a frame may be
+    /// plain, such as a dark one between scenes; then it has to be the same plain picture, compared in cells
+    /// at least twice as large.
+    func showsSameFrame(as other: PictureDetail, in cells: Cells = .coarse) -> Bool {
+        guard isTelling == other.isTelling else { return false }
+        return looksAlike(other, in: isTelling || cells == .rough ? cells : .coarse)
+    }
+
+    private func looksAlike(_ other: PictureDetail, in cells: Cells) -> Bool {
+        switch cells {
+        case .fine:
+            Self.isClose(colors, other.colors, limit: Self.maxColorDifference)
+                && Self.isClose(brightness, other.brightness, limit: Self.maxCellDifference)
+        case .coarse:
+            Self.isClose(colors, other.colors, limit: Self.maxColorDifference)
+                && Self.isClose(Self.halved(brightness), Self.halved(other.brightness), limit: Self.maxCellDifference)
+        case .rough:
+            Self.isClose(Self.pooled(colors, side: Self.colorGridSize, channels: 3, by: 2),
+                         Self.pooled(other.colors, side: Self.colorGridSize, channels: 3, by: 2),
+                         limit: Self.maxRoughColorDifference)
+                && Self.isClose(Self.pooled(brightness, side: Self.gridSize, by: 4),
+                                Self.pooled(other.brightness, side: Self.gridSize, by: 4),
+                                limit: Self.maxRoughCellDifference)
         }
-        guard coarsely else { return Self.isClose(brightness, other.brightness, limit: Self.maxCellDifference) }
-        return Self.isClose(Self.halved(brightness), Self.halved(other.brightness), limit: Self.maxCellDifference)
     }
 
     /// The brightness in cells twice as wide and twice as high, rounded.
-    /// Whether two frames from the middle of videos are the same frame. Unlike a photo, a frame may be
-    /// plain, such as a dark one between scenes; then it has to be the same plain picture.
-    func showsSameFrame(as other: PictureDetail, coarsely: Bool = false) -> Bool {
-        guard isTelling == other.isTelling else { return false }
-        if isTelling { return showsSamePicture(as: other, coarsely: coarsely) }
-        return Self.isClose(colors, other.colors, limit: Self.maxColorDifference)
-            && Self.isClose(Self.halved(brightness), Self.halved(other.brightness), limit: Self.maxCellDifference)
+    static func halved(_ cells: [UInt8]) -> [UInt8] {
+        pooled(cells, side: gridSize, by: 2)
     }
 
-    static func halved(_ cells: [UInt8]) -> [UInt8] {
-        let side = gridSize / 2
-        var halved = [UInt8](repeating: 0, count: side * side)
+    /// Averages of `factor` x `factor` cells of a square grid of `side` cells, each with `channels` values
+    /// in a row, rounded.
+    static func pooled(_ cells: [UInt8], side: Int, channels: Int = 1, by factor: Int) -> [UInt8] {
+        let pooledSide = side / factor
+        var sums = [Int](repeating: 0, count: pooledSide * pooledSide * channels)
         for row in 0..<side {
             for column in 0..<side {
-                let first = 2 * row * gridSize + 2 * column
-                let sum = Int(cells[first]) + Int(cells[first + 1]) + Int(cells[first + gridSize])
-                    + Int(cells[first + gridSize + 1])
-                halved[row * side + column] = UInt8((sum + 2) / 4)
+                let target = ((row / factor) * pooledSide + column / factor) * channels
+                let source = (row * side + column) * channels
+                for channel in 0..<channels {
+                    sums[target + channel] += Int(cells[source + channel])
+                }
             }
         }
-        return halved
+        let count = factor * factor
+        return sums.map { UInt8(($0 + count / 2) / count) }
     }
 
     /// Compares 64 values at a time and stops at the first that are too far apart. Between two shots of one

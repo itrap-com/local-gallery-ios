@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Landscape and portrait 4:3, square, 16:9 both ways and a 3:1 panorama, each at three scales.
@@ -185,18 +186,41 @@ def write_videos(out, count, ffmpeg):
 
 
 def write_video_copies(out, ffmpeg, codec):
-    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many."""
+    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many.
+
+    Their names sort after the first video's ("~" comes after "."), because the library is filled in name
+    order and dates each file as it arrives. Copies dated before their original would be the ones kept."""
     first = out / "fixture-video-001.mp4"
     made = 0
     for name, scale in (("again", "iw:ih"), ("smaller", "iw/2:ih/2")):
         result = subprocess.run(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(first), "-vf", f"scale={scale}",
              "-c:v", codec, "-q:v", "9", "-pix_fmt", "yuv420p", "-c:a", "copy",
-             "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001-{name}.mp4")],
+             "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001~{name}.mp4")],
             capture_output=True,
         )
         made += result.returncode == 0
     return made
+
+
+def first_video_facts(out):
+    """The size and recorded creation time of the first video and of each copy of it, for the job summary.
+    Clean Duplicates keeps the earliest of same-size copies, and of those taken in the same minute the
+    largest file, so these show which copy should stay. The time is the one in the file's movie header,
+    in UTC, or "none" when the file doesn't carry one.
+    """
+    facts = []
+    for path in sorted(out.glob("fixture-video-001*.mp4")):
+        data = path.read_bytes()
+        found = data.find(b"mvhd")
+        stamp = "none"
+        if found >= 0 and len(data) >= found + 16:
+            seconds = (struct.unpack(">Q", data[found + 8:found + 16])[0] if data[found + 4] == 1
+                       else struct.unpack(">I", data[found + 8:found + 12])[0])
+            if seconds:
+                stamp = (datetime(1904, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=seconds)).strftime("%H:%M:%S")
+        facts.append(f"{path.name} {len(data)} bytes, made {stamp}")
+    return "; ".join(facts)
 
 
 def main(argv):
@@ -236,6 +260,9 @@ def main(argv):
         videos = (f"videos: {written} MP4 ({codec}) and {copied} copies of the first" if written
                   else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4")
     print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once and 1 edited twice; {videos}")
+    facts = first_video_facts(out)
+    if facts:
+        print(f"- First video and its copies: {facts}")
     return 0
 
 

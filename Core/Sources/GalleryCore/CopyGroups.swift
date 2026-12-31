@@ -217,6 +217,10 @@ public struct LikelyCopy: Sendable {
     /// Below this many pixels a copy can't fill the closer look's drawing sharply, so it is compared in
     /// larger cells. A 640 x 480 copy has 307,200 and is still compared at the full size.
     static let maxBlurredPixels = 300_000
+    /// Below this many pixels a video is compared in rough cells. Real copies of 176 or 128 pixels wide were
+    /// found 0 of 24 times in coarse cells, and 24 and 22 of 24 in rough ones. Photos aren't: a video needs
+    /// its first frame, its length and three more frames to agree as well, while a photo has only itself.
+    static let maxRoughVideoPixels = 50_000
 
     /// Whether both are the same photo or video: the same files, or the same picture in another file.
     ///
@@ -229,8 +233,14 @@ public struct LikelyCopy: Sendable {
         let relation = item.relation(to: other.item)
         if relation == .identical { return true }
         let fewest = min(item.pixelCount, other.item.pixelCount)
-        let isBlurred = fewest > 0 && fewest < Self.maxBlurredPixels
-        guard let detail, let theirs = other.detail, detail.showsSamePicture(as: theirs, coarsely: isBlurred) else {
+        let cells: PictureDetail.Cells = if fewest <= 0 || fewest >= Self.maxBlurredPixels {
+            .fine
+        } else if item.isVideo, fewest < Self.maxRoughVideoPixels {
+            .rough
+        } else {
+            .coarse
+        }
+        guard let detail, let theirs = other.detail, detail.showsSamePicture(as: theirs, in: cells) else {
             return false
         }
         guard item.isVideo else { return true }
@@ -239,7 +249,7 @@ public struct LikelyCopy: Sendable {
         guard frames.count == count, other.frames.count == count else { return relation != .sameSize }
         // Frames are compared in larger cells: a video compressed again loses more of its fine detail than a
         // photo does, and three frames together with the first and the length rarely all agree by chance.
-        return zip(frames, other.frames).allSatisfy { $0.showsSameFrame(as: $1, coarsely: true) }
+        return zip(frames, other.frames).allSatisfy { $0.showsSameFrame(as: $1, in: cells == .rough ? .rough : .coarse) }
     }
 }
 

@@ -108,10 +108,34 @@ final class PictureDetailTests: XCTestCase {
         // The scene keeps about two thirds of a change in its brightness, so 24 becomes 16.
         let blurred = try scene { x, y in (x / 2 + y / 2) % 2 == 0 ? 24 : -24 }
         XCTAssertFalse(original.showsSamePicture(as: blurred))
-        XCTAssertTrue(original.showsSamePicture(as: blurred, coarsely: true))
-        XCTAssertTrue(blurred.showsSamePicture(as: original, coarsely: true))
-        XCTAssertFalse(original.showsSamePicture(as: try scene(left: 4), coarsely: true), "moved by 1.5 %")
-        XCTAssertFalse(original.showsSamePicture(as: try scene { _, _ in -20 }, coarsely: true), "exposed differently")
+        XCTAssertTrue(original.showsSamePicture(as: blurred, in: .coarse))
+        XCTAssertTrue(blurred.showsSamePicture(as: original, in: .coarse))
+        XCTAssertFalse(original.showsSamePicture(as: try scene(left: 4), in: .coarse), "moved by 1.5 %")
+        XCTAssertFalse(original.showsSamePicture(as: try scene { _, _ in -20 }, in: .coarse), "exposed differently")
+    }
+
+    /// A tiny video's edges bleed over several cells. Rough cells, four times as large with wider limits,
+    /// even that out; another shot still differs.
+    func testATinyCopyIsComparedInRoughCells() throws {
+        let original = try scene()
+        // Blocks of two by two cells, 36 lighter or darker, which the scene keeps as 24.
+        let bled = try scene { x, y in (x / 4 + y / 4) % 2 == 0 ? 36 : -36 }
+        XCTAssertFalse(original.showsSamePicture(as: bled, in: .coarse))
+        XCTAssertTrue(original.showsSamePicture(as: bled, in: .rough))
+        XCTAssertTrue(bled.showsSamePicture(as: original, in: .rough))
+        XCTAssertFalse(original.showsSamePicture(as: try scene(left: 8), in: .rough), "moved by 3 %")
+        XCTAssertFalse(original.showsSamePicture(as: try scene { _, _ in -45 }, in: .rough), "exposed differently")
+    }
+
+    func testRoughCellsHoldTheRoundedAverageOfEachColor() {
+        var colors = [UInt8](repeating: 0, count: 16 * 16 * 3)
+        // The first cell of the first two rows, red, green and blue.
+        colors[0...5] = [10, 20, 30, 11, 21, 31]
+        colors[48...53] = [12, 22, 32, 13, 23, 33]
+        let pooled = PictureDetail.pooled(colors, side: 16, channels: 3, by: 2)
+        XCTAssertEqual(pooled.count, 8 * 8 * 3)
+        XCTAssertEqual(Array(pooled[0...2]), [12, 22, 32], "46 / 4 rounds to 12")
+        XCTAssertEqual(PictureDetail.pooled([UInt8](repeating: 7, count: 128 * 128), side: 128, by: 4).count, 32 * 32)
     }
 
     func testLargerCellsHoldTheRoundedAverage() {
