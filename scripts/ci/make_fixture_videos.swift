@@ -5,7 +5,8 @@
 //
 // Writes fixture-video-001.mp4 and on, 6 seconds at 30 frames a second: a grid of colored tiles with
 // three boxes moving across it, so frames from the middle differ from the first and from other videos.
-// Then two copies of the first video: compressed again in its own size, and at half the size. Prints the
+// Then two copies of the first video: compressed again in its own size, and at half the size. Their names
+// sort after the first video's, so they are added to the library, and dated, after it. Prints the
 // number of videos written, copies included. Nothing about the runner or its owner goes into a file.
 import AVFoundation
 import CoreVideo
@@ -123,8 +124,8 @@ do {
         written += 1
     }
     if count > 0 {
-        try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001-again.mp4"), width: 320, height: 240, bitRate: 150_000)
-        try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001-smaller.mp4"), width: 160, height: 120, bitRate: 200_000)
+        try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001~again.mp4"), width: 320, height: 240, bitRate: 150_000)
+        try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001~smaller.mp4"), width: 160, height: 120, bitRate: 200_000)
         written += 2
     }
 } catch {

@@ -185,14 +185,17 @@ def write_videos(out, count, ffmpeg):
 
 
 def write_video_copies(out, ffmpeg, codec):
-    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many."""
+    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many.
+
+    Their names sort after the first video's ("~" comes after "."), because the library is filled in name
+    order and dates each file as it arrives. Copies dated before their original would be the ones kept."""
     first = out / "fixture-video-001.mp4"
     made = 0
     for name, scale in (("again", "iw:ih"), ("smaller", "iw/2:ih/2")):
         result = subprocess.run(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(first), "-vf", f"scale={scale}",
              "-c:v", codec, "-q:v", "9", "-pix_fmt", "yuv420p", "-c:a", "copy",
-             "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001-{name}.mp4")],
+             "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001~{name}.mp4")],
             capture_output=True,
         )
         made += result.returncode == 0
