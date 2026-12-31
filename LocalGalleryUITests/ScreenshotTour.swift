@@ -161,12 +161,16 @@ final class ScreenshotTour: XCTestCase {
         close.tap()
         try require(close.waitForNonExistence(timeout: 15), "The copies did not close.")
 
-        // A group whose copies start unselected, such as videos, offers Select Others in place of Deselect.
-        for commands in [["Deselect", "Select Others"], ["Keep All"]] {
-            let button = app.buttons.matching(NSPredicate(format: "label IN %@", commands)).firstMatch
-            try require(Gallery.reveal(button, in: app), "\(commands.joined(separator: " or ")) is missing from the first group.")
-            button.tap()
+        // Keep All shows once nothing in the group is selected. A group whose copies start unselected, such as
+        // videos, already offers it, and its toggle reads Select Others.
+        let toggle = app.buttons.matching(NSPredicate(format: "label IN %@", ["Deselect", "Select Others"])).firstMatch
+        try require(Gallery.reveal(toggle, in: app), "The first group offers neither Deselect nor Select Others.")
+        if toggle.label == "Deselect" {
+            toggle.tap()
         }
+        let keepAll = app.buttons["Keep All"].firstMatch
+        try require(Gallery.reveal(keepAll, in: app), "Keep All is missing from the first group.")
+        keepAll.tap()
         // Offered for five seconds only.
         if app.buttons["Undo"].waitForExistence(timeout: 5) {
             capture(evidence.name("duplicateskept"))
