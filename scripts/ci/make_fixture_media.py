@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Landscape and portrait 4:3, square, 16:9 both ways and a 3:1 panorama, each at three scales.
@@ -202,6 +203,26 @@ def write_video_copies(out, ffmpeg, codec):
     return made
 
 
+def first_video_facts(out):
+    """The size and recorded creation time of the first video and of each copy of it, for the job summary.
+    Clean Duplicates keeps the earliest of same-size copies, and of those taken in the same minute the
+    largest file, so these show which copy should stay. The time is the one in the file's movie header,
+    in UTC, or "none" when the file doesn't carry one.
+    """
+    facts = []
+    for path in sorted(out.glob("fixture-video-001*.mp4")):
+        data = path.read_bytes()
+        found = data.find(b"mvhd")
+        stamp = "none"
+        if found >= 0 and len(data) >= found + 16:
+            seconds = (struct.unpack(">Q", data[found + 8:found + 16])[0] if data[found + 4] == 1
+                       else struct.unpack(">I", data[found + 8:found + 12])[0])
+            if seconds:
+                stamp = (datetime(1904, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=seconds)).strftime("%H:%M:%S")
+        facts.append(f"{path.name} {len(data)} bytes, made {stamp}")
+    return "; ".join(facts)
+
+
 def main(argv):
     if len(argv) != 3 or not argv[2].isdigit():
         print("usage: make_fixture_media.py <out-dir> <count>", file=sys.stderr)
@@ -239,6 +260,9 @@ def main(argv):
         videos = (f"videos: {written} MP4 ({codec}) and {copied} copies of the first" if written
                   else "videos: skipped, ffmpeg could not encode H.264 or MPEG-4")
     print(f"- Fixture media: {count} PNGs and {copies} files of 3 pictures saved more than once and 1 edited twice; {videos}")
+    facts = first_video_facts(out)
+    if facts:
+        print(f"- First video and its copies: {facts}")
     return 0
 
 
