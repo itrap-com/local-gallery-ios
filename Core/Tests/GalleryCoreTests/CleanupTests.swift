@@ -197,6 +197,26 @@ final class CleanupTests: XCTestCase {
         XCTAssertTrue(try isCopy(pixels: 2, frames: [], theirs: []), "neither was read: as before")
     }
 
+    /// A video under 50,000 pixels, such as 176 x 144, is compared in rough cells, so its bled edges don't
+    /// hide it. A photo that small, or a larger video, is still compared as before.
+    func testATinyVideoIsComparedInRoughCells() throws {
+        let frames = [try picture(), try checkered(), try picture(changedBy: 40)]
+        func isCopy(pixels: Int, isVideo: Bool = true, middle: [PictureDetail]? = nil) throws -> Bool {
+            let full = LikelyCopy(
+                item: item("full", isVideo: isVideo, pixels: 1_000_000), detail: try picture(), duration: 10, frames: isVideo ? frames : []
+            )
+            return full.isCopy(of: LikelyCopy(
+                item: item("tiny", isVideo: isVideo, pixels: pixels), detail: try bled(try picture()), duration: 10,
+                frames: isVideo ? try (middle ?? frames).map(bled) : []
+            ))
+        }
+        XCTAssertTrue(try isCopy(pixels: 176 * 144))
+        XCTAssertFalse(try isCopy(pixels: 320 * 180), "compared in coarse cells")
+        XCTAssertFalse(try isCopy(pixels: 176 * 144, isVideo: false), "a photo")
+        XCTAssertFalse(try isCopy(pixels: 176 * 144, middle: [try picture(), try picture(changedBy: 40), try picture(changedBy: 40)]),
+                       "only the start is the same")
+    }
+
     /// A dark frame between scenes shows nothing clear, so it has to be the same dark frame.
     func testAPlainFrameHasToBeTheSamePlainFrame() throws {
         func plain(_ value: UInt8) throws -> PictureDetail {
@@ -803,6 +823,16 @@ final class CleanupTests: XCTestCase {
         return try XCTUnwrap(PictureDetail(drawing: (0..<(side * side)).flatMap { pixel -> [UInt8] in
             pixel % side < side / 2 ? [20, 20, 20, 255] : Array(repeating: 220 - change, count: 3) + [255]
         }))
+    }
+
+    /// The same picture with blocks of two by two cells 24 lighter or darker, as a tiny video's edges bleed.
+    private func bled(_ detail: PictureDetail) throws -> PictureDetail {
+        let side = PictureDetail.gridSize
+        let brightness = detail.brightness.indices.map { index -> UInt8 in
+            let change = (index % side / 2 + index / side / 2) % 2 == 0 ? 24 : -24
+            return UInt8(clamping: Int(detail.brightness[index]) + change)
+        }
+        return PictureDetail(brightness: brightness, colors: detail.colors, isTelling: detail.isTelling)
     }
 
     /// `picture()` with every other cell of the closer look 16 lighter or darker, as a small copy's edges come out.

@@ -400,3 +400,39 @@ colors), "Mirrored" or "Turned".
 The CI evidence run builds Debug, where finding edited versions among its 10,000 box pictures took longer
 than the four minutes its Similar Photos scan was given (510 closer looks). On a desktop the same work takes
 0.3 s optimized and 27 s unoptimized on four cores. The scan is now given eight minutes there.
+
+#### Tiny videos (2026-12-31)
+
+The first evidence run with videos (PR #7) grouped a video with its copy compressed again in the same
+size, but not with its copy of 160 x 120 pixels. Copies that small, such as the 176 x 144 videos of old
+phones and messengers, keep their colors at half that size, and the edges bleed over several cells.
+
+Now a video under 50,000 pixels is compared in rough cells: brightness in 32 x 32 cells within 20, and
+colors in 8 x 8 cells within 14, for its first frame and the three from its middle. Photos keep the
+earlier cells, because a photo has only one picture to agree, while a video needs its look, its length
+and four frames.
+
+| copies of real videos (pans over Copydays photos) | before | now |
+|---|---|---|
+| 176 pixels wide, 96 kbit/s | 0 of 24 | 24 of 24 |
+| 128 pixels wide, 64 kbit/s | 0 of 24 | 21 of 24 |
+| other videos at those sizes, without the look and length | | 0 of 552 each |
+| tiles with moving boxes, 160 x 120 (as in the evidence run) | 0 of 20 | 17 of 20 |
+
+A shot moved by 1 % passes one frame in rough cells 10 times in 157, so four frames rarely do. A shot
+moved by 0.2 % passes, as it does for other copies. Larger videos are compared as before.
+
+#### Near in time stays at 55 % (2026-12-31)
+
+Most of the 755 Similar groups in the evidence run are unrelated box pictures, because the fixture gives
+every picture the same date. A closer look was measured for pairs that pass only near in time, on INRIA
+Holidays (1,491 photos in scenes of 2 to 10 shots), counting every pair as near in time:
+
+| rule | pairs of one scene | pairs of different scenes |
+|---|---|---|
+| today: 55 % within 300 s | 166 | 522 |
+| 80 %, or the closer look | 75 | 5 |
+| 65 %, or the closer look | 107 | 87 |
+
+The pairs it would lose are real retakes: sunsets seconds apart, boats, the same toys. In a library only
+shots within 300 s face the rule, and those are mostly of one scene, so it stays as it is.
