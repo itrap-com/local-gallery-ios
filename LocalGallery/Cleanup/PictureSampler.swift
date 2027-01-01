@@ -100,10 +100,19 @@ enum PictureSampler {
 
     /// The look of the frame in the middle of a video, or nil as for `frameDetails`.
     static func middleLook(of asset: PHAsset) async -> PictureLook? {
-        guard asset.duration > 0, let image = await frames(of: asset, at: [asset.duration / 2])?.first else { return nil }
-        return autoreleasepool {
-            look(of: UIImage(cgImage: image), aspect: Double(image.width) / Double(max(image.height, 1)))
+        guard asset.duration > 0 else { return nil }
+        return await frameLooks(of: asset, at: [asset.duration / 2])?.first
+    }
+
+    /// Looks of a video at the given times, in seconds, or nil as for `frameDetails`.
+    static func frameLooks(of asset: PHAsset, at times: [Double]) async -> [PictureLook]? {
+        guard let images = await frames(of: asset, at: times) else { return nil }
+        let looks = images.compactMap { image in
+            autoreleasepool {
+                look(of: UIImage(cgImage: image), aspect: Double(image.width) / Double(max(image.height, 1)))
+            }
         }
+        return looks.count == times.count ? looks : nil
     }
 
     /// Frames of the video on this iPhone, turned the way it plays and at most four times as large as the

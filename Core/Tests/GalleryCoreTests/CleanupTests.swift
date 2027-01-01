@@ -247,6 +247,48 @@ final class CleanupTests: XCTestCase {
         XCTAssertEqual(grouped?.map { $0.copies.map(\.id) }, [["a", "b"]])
     }
 
+    /// A clip saved again with its end cut off starts like the video and is shorter. Each such pair is read
+    /// at the shorter one's quarter, half and three quarters.
+    func testPossibleTrimsPairAShorterVideoWithEachLongerOne() {
+        let trims = CopyGrouping.possibleTrims([[0, 1, 2]], durations: [8, 6, 8.1], together: [[0, 2]])
+        XCTAssertEqual(trims, [
+            PossibleTrim(shorter: 1, longer: 0, times: [1.5, 3, 4.5]),
+            PossibleTrim(shorter: 1, longer: 2, times: [1.5, 3, 4.5]),
+        ])
+        XCTAssertEqual(CopyGrouping.possibleTrims([[0, 1]], durations: [8, 7.9], together: []), [],
+                       "A few frames apart is a copy in its length, which the middles decide.")
+        XCTAssertEqual(CopyGrouping.possibleTrims([[0, 1]], durations: [8, 6], together: [[1, 0]]), [],
+                       "Videos in one group already need no frames.")
+        XCTAssertEqual(CopyGrouping.possibleTrims([[0, 1]], durations: [8, 0], together: []), [])
+        let many = Array(0...CopyGrouping.maxTrimmedCluster)
+        XCTAssertEqual(CopyGrouping.possibleTrims([many], durations: many.map(Double.init), together: []), [],
+                       "Too many clips that start alike would take too long.")
+    }
+
+    /// All three frames have to be alike. A clip that starts like another and then goes on with something else
+    /// is still alike in the middle.
+    func testATrimNeedsAllThreeFramesAlike() {
+        let frames = [look(0), look(0), look(0)]
+        XCTAssertTrue(CopyGrouping.isTrim(shorter: frames, longer: frames))
+        XCTAssertFalse(CopyGrouping.isTrim(shorter: frames, longer: [look(0), look(0), look(80)]))
+        XCTAssertFalse(CopyGrouping.isTrim(shorter: [look(0), look(0)], longer: [look(0), look(0)]))
+    }
+
+    /// A video with its end cut off joins the video, although their middles differ.
+    func testATrimmedVideoIsSimilarToTheVideo() {
+        // Saved hours apart, so the middles need 90 %.
+        let videos = [item("whole", isVideo: true, date: 0), item("cut", isVideo: true, date: 10_000),
+                      item("other", isVideo: true, date: 20_000)]
+        let starts = videos.map { (item: $0, look: look(0)) }
+        let middles = [look(0), look(40), look(80)]
+        XCTAssertEqual(CopyGrouping.similar(starts, middles: middles)?.count, 0)
+        let grouped = CopyGrouping.similar(
+            starts, trims: [PossibleTrim(shorter: 1, longer: 0, times: [1, 2, 3])], middles: middles
+        )
+        XCTAssertEqual(grouped?.map { $0.copies.map(\.id) }, [["whole", "cut"]])
+        XCTAssertEqual(grouped?.first?.edits, ["cut": .same])
+    }
+
     func testGroupsThatFreeTheMostComeFirst() {
         let groups = CopyGrouping.measured(identical([
             item("small1", date: 1), item("small2", date: 2),

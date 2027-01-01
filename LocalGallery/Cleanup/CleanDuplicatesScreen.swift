@@ -462,13 +462,25 @@ private struct CopyTile: View {
         cleaner.assets[copy.id]?.creationDate?.formatted(date: .abbreviated, time: .shortened)
     }
 
+    /// Of similar videos, whether this one is clearly shorter or longer than the one that stays, as a copy
+    /// with its end cut off is.
+    private func lengthText(of asset: PHAsset, comparedWith kept: CopyCandidate) -> String? {
+        guard cleaner.kind == .similar, asset.mediaType == .video, copy.id != kept.id,
+              let other = cleaner.assets[kept.id]?.duration
+        else { return nil }
+        if asset.duration < other - 0.25 { return "Shorter" }
+        if asset.duration > other + 0.25 { return "Longer" }
+        return nil
+    }
+
     /// How it compares with the copy that stays, and what else there is to it.
     private var traits: [String?] {
         guard let asset = cleaner.assets[copy.id], let kept = group.kept else { return [] }
         let relation = cleaner.kind == .duplicates && copy.id != kept.id ? copy.relation(to: kept) : nil
         return [
             relation?.title,
-            group.edits[copy.id]?.title,
+            asset.mediaType == .video ? nil : group.edits[copy.id]?.title,
+            lengthText(of: asset, comparedWith: kept),
             group.sharpestID == copy.id ? "Sharpest" : nil,
             group.lessSharpIDs.contains(copy.id) ? "Less sharp" : nil,
             relation != nil && copy.isOlder(than: kept) ? "Older" : nil,

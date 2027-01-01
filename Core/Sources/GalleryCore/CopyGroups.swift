@@ -140,6 +140,15 @@ public struct CopyCandidate: Equatable, Sendable, Identifiable {
     }
 }
 
+/// A video that may be another one with its end cut off.
+public struct PossibleTrim: Sendable, Equatable {
+    /// Positions in the list that was searched.
+    public let shorter: Int
+    public let longer: Int
+    /// Where both are read, in seconds: a quarter, half and three quarters of the shorter one's length.
+    public let times: [Double]
+}
+
 /// Two or more copies of one picture or video, and the one that stays.
 public struct CopyGroup: Equatable, Sendable, Identifiable {
     /// The copy the scan suggested keeping. It stays the group's identity when the owner picks another.
@@ -213,7 +222,7 @@ public struct LikelyCopy: Sendable {
     }
 
     /// Re-saving can change a video's length by a few frames.
-    private static let maxDurationDifference = 0.25
+    static let maxDurationDifference = 0.25
     /// Below this many pixels a copy can't fill the closer look's drawing sharply, so it is compared in
     /// larger cells. A 640 x 480 copy has 307,200 and is still compared at the full size.
     static let maxBlurredPixels = 300_000
@@ -330,14 +339,19 @@ public enum CopyGrouping {
     /// `middles` are looks of the middle of videos, one for each item. Then a video is similar only when
     /// its middle is similar too, so two clips that only start alike stay apart.
     ///
+    /// `trims` are pairs of videos that `isTrim` found to be one video with its end cut off. They count as
+    /// similar although their middles differ.
+    ///
     /// Returns nil when `isCancelled` says to stop.
     public static func similar(
         _ items: [(item: CopyCandidate, look: PictureLook)],
         edits: [PossibleEdit] = [],
+        trims: [PossibleTrim] = [],
         middles: [PictureLook]? = nil,
         isCancelled: () -> Bool = { false }
     ) -> [CopyGroup]? {
         precondition(middles == nil || middles?.count == items.count, "one middle for each video")
+        let edits = edits + trims.map { PossibleEdit(first: $0.longer, second: $0.shorter, orientation: .same) }
         let order = items.indices.sorted { items[$0].item.isBetterToKeep(than: items[$1].item, for: .similar) }
         let ranked = order.map { items[$0] }
         var rankOf = [Int](repeating: 0, count: items.count)
@@ -388,6 +402,44 @@ public enum CopyGrouping {
             }
         }
         return sorted(groups)
+    }
+
+    /// The most videos that start alike among which shortened copies are looked for. Each shorter one
+    /// costs three frames of every longer one, so a camera that films one spot all day would take too long.
+    static let maxTrimmedCluster = 12
+
+    /// Pairs of videos that may be one video with its end cut off, as when a clip is saved again after
+    /// trimming it: they start alike, differ in length by more than a few frames, and aren't in one
+    /// group yet. Only its end: a video cut at its start starts with another frame and isn't found.
+    ///
+    /// `starts` are groups of positions of videos that start alike, `durations` their lengths in seconds,
+    /// and `together` the groups they are in already.
+    public static func possibleTrims(_ starts: [[Int]], durations: [Double], together: [[Int]]) -> [PossibleTrim] {
+        var groupOf: [Int: Int] = [:]
+        for (index, group) in together.enumerated() {
+            for position in group { groupOf[position] = index }
+        }
+        var trims: [PossibleTrim] = []
+        for cluster in starts where cluster.count <= maxTrimmedCluster {
+            for shorter in cluster {
+                for longer in cluster where durations[longer] - durations[shorter] > LikelyCopy.maxDurationDifference {
+                    guard durations[shorter] > 0 else { continue }
+                    if let group = groupOf[shorter], groupOf[longer] == group { continue }
+                    trims.append(PossibleTrim(
+                        shorter: shorter, longer: longer, times: LikelyCopy.frameShares.map { $0 * durations[shorter] }
+                    ))
+                }
+            }
+        }
+        return trims
+    }
+
+    /// Whether the frames of both videos at a possible trim's times are alike: all three, as for a photo
+    /// taken at another time. One in the middle isn't enough. A clip that starts like another and then
+    /// shows something else would pass whenever its middle falls where they are still the same.
+    public static func isTrim(shorter: [PictureLook], longer: [PictureLook]) -> Bool {
+        shorter.count == LikelyCopy.frameShares.count && longer.count == shorter.count
+            && zip(shorter, longer).allSatisfy { LookMatcher($0).isSimilar($1, isNearInTime: false) }
     }
 
     /// Puts the groups that would free the most first, then the ones with the most copies, then the

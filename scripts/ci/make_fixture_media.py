@@ -186,15 +186,13 @@ def write_videos(out, count, ffmpeg):
 
 
 def write_video_copies(out, ffmpeg, codec):
-    """A copy of the first video compressed again in its own size, and a smaller one. Returns how many.
-
-    Their names sort after the first video's ("~" comes after "."), because the library is filled in name
-    order and dates each file as it arrives. Copies dated before their original would be the ones kept."""
+    """Copies of the first video: compressed again in its own size, a smaller one, and one with its last
+    2 seconds cut off, for Similar Photos. Returns how many."""
     first = out / "fixture-video-001.mp4"
     made = 0
-    for name, scale in (("again", "iw:ih"), ("smaller", "iw/2:ih/2")):
+    for name, scale, length in (("again", "iw:ih", []), ("smaller", "iw/2:ih/2", []), ("shorter", "iw:ih", ["-t", "4"])):
         result = subprocess.run(
-            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(first), "-vf", f"scale={scale}",
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(first), *length, "-vf", f"scale={scale}",
              "-c:v", codec, "-q:v", "9", "-pix_fmt", "yuv420p", "-c:a", "copy",
              "-map_metadata", "-1", "-fflags", "+bitexact", str(out / f"fixture-video-001~{name}.mp4")],
             capture_output=True,
@@ -241,7 +239,7 @@ def main(argv):
     if not wanted:
         videos = "videos: none (no pictures requested)"
     elif not ffmpeg and sys.platform == "darwin" and shutil.which("xcrun"):
-        # The macOS runner has no ffmpeg; AVFoundation writes the videos and the two copies instead. The writer
+        # The macOS runner has no ffmpeg; AVFoundation writes the videos and the three copies instead. The writer
         # is compiled with optimization, because it draws every pixel of every frame.
         with tempfile.TemporaryDirectory() as build:
             writer = Path(build) / "writer"
@@ -251,7 +249,7 @@ def main(argv):
         made = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "0"
         if result.returncode != 0 or result.stderr.strip():
             print(result.stderr.strip()[-2000:], file=sys.stderr)
-        videos = f"videos: {made} MP4 (AVFoundation H.264, including 2 copies of the first)"
+        videos = f"videos: {made} MP4 (AVFoundation H.264, including 3 copies of the first)"
     elif not ffmpeg:
         videos = "videos: skipped, ffmpeg is not installed on this runner"
     else:
