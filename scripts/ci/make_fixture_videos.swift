@@ -5,9 +5,9 @@
 //
 // Writes fixture-video-001.mp4 and on, 6 seconds at 30 frames a second: a grid of colored tiles with
 // three boxes moving across it, so frames from the middle differ from the first and from other videos.
-// Then two copies of the first video: compressed again in its own size, and at half the size. Their names
-// sort after the first video's, so they are added to the library, and dated, after it. Prints the
-// number of videos written, copies included. Nothing about the runner or its owner goes into a file.
+// Then three copies of the first video: compressed again in its own size, at half the size, and with its
+// last 2 seconds cut off. They are written after it, so they are dated after it. Prints the number of
+// videos written, copies included. Nothing about the runner or its owner goes into a file.
 import AVFoundation
 import CoreVideo
 import Foundation
@@ -58,8 +58,8 @@ enum Failure: Error {
     case cannotStart(String)
 }
 
-/// Writes one video of `width` x `height` pixels. `bitRate` sets how hard it is compressed.
-func write(_ scene: Scene, to url: URL, width: Int, height: Int, bitRate: Int) throws {
+/// Writes one video of `width` x `height` pixels and `frames` frames. `bitRate` sets how hard it is compressed.
+func write(_ scene: Scene, to url: URL, width: Int, height: Int, bitRate: Int, frames: Int = 180) throws {
     try? FileManager.default.removeItem(at: url)
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -77,7 +77,6 @@ func write(_ scene: Scene, to url: URL, width: Int, height: Int, bitRate: Int) t
     writer.add(input)
     guard writer.startWriting() else { throw Failure.cannotStart(writer.error?.localizedDescription ?? "unknown") }
     writer.startSession(atSourceTime: .zero)
-    let frames = 180
     for frame in 0..<frames {
         while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
         guard let pool = adaptor.pixelBufferPool else { throw Failure.cannotStart("no pixel buffer pool") }
@@ -126,7 +125,8 @@ do {
     if count > 0 {
         try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001~again.mp4"), width: 320, height: 240, bitRate: 150_000)
         try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001~smaller.mp4"), width: 160, height: 120, bitRate: 200_000)
-        written += 2
+        try write(Scene(seed: 1), to: folder.appendingPathComponent("fixture-video-001~shorter.mp4"), width: 320, height: 240, bitRate: 800_000, frames: 120)
+        written += 3
     }
 } catch {
     FileHandle.standardError.write(Data("video \(written + 1) failed: \(error)\n".utf8))

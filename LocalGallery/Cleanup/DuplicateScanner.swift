@@ -353,8 +353,8 @@ private final class Scan {
         return CopyGrouping.preferringSharpest(groups, sharpness: byID, looks: looksByID)
     }
 
-    /// Groups of videos that start alike and are alike in the middle too, and how many videos that
-    /// start like another couldn't be read.
+    /// Groups of videos that start alike and are alike in the middle too, or of which one is the other
+    /// with its end cut off, and how many videos that start like another couldn't be read.
     private func similarVideos() async -> ([CopyGroup], Int) {
         let videos = items.indices.filter { items[$0].shape.isVideo }.compactMap { position in
             looks[position].map { (position, $0) }
@@ -365,10 +365,56 @@ private final class Scan {
         guard !involved.isEmpty, !Task.isCancelled else { return ([], 0) }
         let middles = await readMiddles(of: involved.map(\.0))
         let framed = involved.compactMap { position, look in middles[position].map { (position, look, $0) } }
-        let groups = CopyGrouping.similar(
-            framed.map { (item: items[$0.0].copy, look: $0.1) }, middles: framed.map(\.2), isCancelled: { Task.isCancelled }
+        let candidates = framed.map { (item: items[$0.0].copy, look: $0.1) }
+        let groups = CopyGrouping.similar(candidates, middles: framed.map(\.2), isCancelled: { Task.isCancelled }) ?? []
+
+        // Shortened copies: their middles differ, so frames at the same times of both are compared.
+        let place = Dictionary(uniqueKeysWithValues: framed.enumerated().map { (items[$0.element.0].copy.id, $0.offset) })
+        let possible = CopyGrouping.possibleTrims(
+            starts.map { $0.copies.compactMap { place[$0.id] } },
+            durations: framed.map { items[$0.0].duration },
+            together: groups.map { $0.copies.compactMap { place[$0.id] } }
         )
-        return (groups ?? [], involved.count - framed.count)
+        guard !possible.isEmpty, !Task.isCancelled else { return (groups, involved.count - framed.count) }
+        let frames = await readFrameLooks(possible.flatMap { trim in
+            [(framed[trim.shorter].0, trim.times), (framed[trim.longer].0, trim.times)]
+        })
+        let trims = possible.filter { trim in
+            guard let shorter = frames[framed[trim.shorter].0], let longer = frames[framed[trim.longer].0] else { return false }
+            return CopyGrouping.isTrim(shorter: trim.times.compactMap { shorter[$0] }, longer: trim.times.compactMap { longer[$0] })
+        }
+        guard !trims.isEmpty else { return (groups, involved.count - framed.count) }
+        let regrouped = CopyGrouping.similar(
+            candidates, trims: trims, middles: framed.map(\.2), isCancelled: { Task.isCancelled }
+        )
+        return (regrouped ?? groups, involved.count - framed.count)
+    }
+
+    /// Looks of videos at the given times, by position and time. A video that several others may be a
+    /// shortened copy of, or that is one of several, is read once at all of their times. Videos that can't
+    /// be read are left out.
+    private func readFrameLooks(_ wanted: [(position: Int, times: [Double])]) async -> [Int: [Double: PictureLook]] {
+        var timesByID: [String: [Double]] = [:]
+        var positions: [Int] = []
+        for (position, times) in wanted {
+            let id = items[position].copy.id
+            if timesByID[id] == nil { positions.append(position) }
+            timesByID[id, default: []].append(contentsOf: times)
+        }
+        let sortedTimes = timesByID.mapValues { Array(Set($0)).sorted() }
+        var found: [Int: [Double: PictureLook]] = [:]
+        _ = await read(positions, progress: { _, _ in .confirming(count: 0, share: 1) }, reportsProgress: false) { _, _ in
+            false
+        } work: { asset in
+            guard let at = sortedTimes[asset.localIdentifier],
+                  let looks = await PictureSampler.frameLooks(of: asset, at: at)
+            else { throw CocoaError(.fileReadUnknown) }
+            return Dictionary(uniqueKeysWithValues: zip(at, looks))
+        } remember: { looks, position in
+            found[position] = looks
+            return nil
+        }
+        return found
     }
 
     /// Takes closer looks of the photos in possible edits and keeps the edits they confirm. `positions` and

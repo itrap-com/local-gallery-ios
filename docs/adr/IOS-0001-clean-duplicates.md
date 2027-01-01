@@ -436,3 +436,28 @@ Holidays (1,491 photos in scenes of 2 to 10 shots), counting every pair as near 
 
 The pairs it would lose are real retakes: sunsets seconds apart, boats, the same toys. In a library only
 shots within 300 s face the rule, and those are mostly of one scene, so it stays as it is.
+
+#### Shortened videos (2027-01-01)
+
+A clip saved again after its end was cut off, as with "Save Video as New Clip", starts like the video but
+is shorter, so its middle is somewhere else and Similar Photos never grouped the two. Now, of videos that
+start alike, at most 12 of them, each pair more than a quarter of a second apart in length and not yet in
+one group is read at a quarter, half and three quarters of the shorter one's length. When all three frames
+of both are alike, at 90 % as for pictures taken at other times, they are grouped, and the review calls
+the copy "Shorter" or "Longer". One frame in the middle isn't enough: a clip that starts like another and
+then shows something else still matches where both are the same.
+
+| pans over Copydays photos (8 s), copies cut to 6 s | before | now |
+|---|---|---|
+| end cut off | 0 of 24 | 24 of 24 |
+| another video with the same first 4 s, then another photo | 0 of 24 | 0 of 24 (the middle alone: 24 of 24) |
+| other videos (552 pairs) | 0 | 0 |
+| start cut off (1.5 s) | 0 of 24 | 0 of 24 |
+
+A clip with its start cut off starts with another frame and still isn't found; that would need a search
+through the frames of every video that might contain it. Extra frames are read only for the pairs above,
+and three for each shorter partner. How long that takes on an iPhone is not measured.
+
+Also measured, with no change: pictures too plain to compare (no clear step in the closer look), whose
+copies are found only when their files are identical, are 81 of 25,000 MIRFLICKR photos, 12 of 1,491
+Holidays photos and 2 of 157 Copydays originals. None of them has a plain look.
